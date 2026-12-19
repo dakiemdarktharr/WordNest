@@ -30,6 +30,21 @@ void test('supports literal escaped asterisk', () => {
   assert.equal(r.errors.length, 0);
   assert.equal(solution(r.questions[0]), 'B');
 });
+void test('multiline choices preserve bracketed mathematics and escaped labels', () => {
+  const r = parseTxt(
+    '79. Với hồi tiếp âm, E bằng gì?\n' +
+      '[1\\*] E(s) = R(s)/[1+G(s)]\n' +
+      '[2] E(s) = R(s)[1−G(s)]\n' +
+      '[3] Dùng khoảng [0,1]\n' +
+      '[4] E(s) = G(s)\n' +
+      'Giải thích: Mẫu [1+G(s)] xuất phát từ hồi tiếp âm.',
+  );
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.questions[0].choices.length, 4);
+  assert.equal(solution(r.questions[0]), 'E(s) = R(s)/[1+G(s)]');
+  assert.equal(r.questions[0].choices[1].text, 'E(s) = R(s)[1−G(s)]');
+  assert.equal(r.questions[0].explanation, 'Mẫu [1+G(s)] xuất phát từ hồi tiếp âm.');
+});
 void test('UTF-8 BOM, Windows newlines, multiline and explanation stay intact', () => {
   const r = parseTxt(
     '\uFEFF1. curious\r\n[1*] tò mò\r\n[2] buồn\r\nGiải thích: Stay curious.\r\nVẫn ham học.\r\n\r\n2. apple [1] cam [2*] táo',

@@ -120,11 +120,20 @@ export function parseTxt(raw: string): {
               .slice(explanationAt)
               .replace(/^\s*(?:Giải thích|Explanation):\s*/i, '')
               .trim();
-      const markers = [...content.matchAll(/\[(\d+)(?:\s*(\\?\*))?\s*\]/g)];
+      // Prefer answer labels at the start of lines. Bracketed mathematical
+      // expressions within a prompt or choice are ordinary text.
+      const lineLabels = [
+        ...content.matchAll(/^[ \t]*\[(\d+)(?:[ \t]*(\\?\*))?[ \t]*\](?=[ \t]|$)/gm),
+      ];
+      const multiline = lineLabels.length >= 2;
+      const markers = multiline
+        ? lineLabels
+        : [...content.matchAll(/\[(\d+)(?:[ \t]*(\\?\*))?[ \t]*\]/g)];
+      const withoutLabels = multiline
+        ? content.replace(/^[ \t]*\[(\d+)(?:[ \t]*(\\?\*))?[ \t]*\](?=[ \t]|$)/gm, '')
+        : content.replace(/\[(\d+)(?:[ \t]*(\\?\*))?[ \t]*\]/g, '');
       if (
-        /\[\d[^\]\n]*\]/.test(
-          content.replace(/\[(\d+)(?:\s*(\\?\*))?\s*\]/g, ''),
-        )
+        /\[\d+[ \t\\*]+\]/.test(withoutLabels)
       )
         errors.push({
           line,
