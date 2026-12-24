@@ -1,13 +1,13 @@
-'use client';
 import { useMemo, useRef, useState } from 'react';
 import { FileUp, Check, FileText, X, Download } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
   DialogTitle,
-  DialogDescription,
   DialogClose,
 } from '@/components/ui/dialog';
+import { count, tr } from '@/lib/i18n';
+import { TINY_SAMPLE } from '@/lib/samples';
 import { parseTxt, solution, MAX_FILE_BYTES, type Deck } from '@/lib/learning';
 import { download } from '@/lib/storage';
 export function Importer({
@@ -32,7 +32,12 @@ export function Importer({
       !file.name.toLowerCase().endsWith('.txt') ||
       file.size > MAX_FILE_BYTES
     ) {
-      setFileError('Chọn file .txt UTF-8, tối đa 1 MB.');
+      setFileError(
+        tr(
+          'Choose a .txt file of up to 1 MB.',
+          'Chọn file .txt UTF-8, tối đa 1 MB.',
+        ),
+      );
       return;
     }
     setBusy(true);
@@ -42,9 +47,15 @@ export function Importer({
       );
       setRaw(text);
       setTitle(file.name.replace(/\.txt$/i, '').slice(0, 120));
+      // Line errors stay hidden while the box is empty, so say it here.
+      if (!text)
+        setFileError(tr('That file is empty.', 'File chưa có nội dung.'));
     } catch {
       setFileError(
-        'Không đọc được file. Hãy lưu lại dưới dạng UTF-8 trong Notepad.',
+        tr(
+          'That file could not be read. Save it again as UTF-8, for example in Notepad.',
+          'Không đọc được file. Hãy lưu lại dưới dạng UTF-8 trong Notepad.',
+        ),
       );
     } finally {
       setBusy(false);
@@ -77,14 +88,10 @@ export function Importer({
         <div className="row-between">
           <div>
             <DialogTitle className="dialog-title">
-              Nhập bộ từ của bạn
+              {tr('Import a word list', 'Nhập bộ từ của bạn')}
             </DialogTitle>
-            <DialogDescription>
-              Chọn file giáo viên gửi hoặc dán nội dung. File được xử lý ngay
-              trên thiết bị.
-            </DialogDescription>
           </div>
-          <DialogClose className="icon-button" aria-label="Đóng">
+          <DialogClose className="icon-button" aria-label={tr('Close', 'Đóng')}>
             <X size={20} />
           </DialogClose>
         </div>
@@ -99,8 +106,17 @@ export function Importer({
           disabled={busy}
         >
           <FileUp size={27} />
-          <b>{busy ? 'Đang đọc file…' : 'Chọn hoặc kéo thả file TXT'}</b>
-          <span>UTF-8 · Tối đa 1 MB · 1.000 câu</span>
+          <b>
+            {busy
+              ? tr('Reading the file…', 'Đang đọc file…')
+              : tr(
+                  'Choose a text file, or drop it here',
+                  'Chọn hoặc kéo thả file TXT',
+                )}
+          </b>
+          <span>
+            {tr('Up to 1 MB and 1,000 words', 'Tối đa 1 MB và 1.000 câu')}
+          </span>
         </button>
         <input
           ref={input}
@@ -113,17 +129,17 @@ export function Importer({
           }}
         />
         <label className="field">
-          Tên bộ từ
+          {tr('Deck name', 'Tên bộ từ')}
           <input
             type="text"
             value={title}
             maxLength={120}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Ví dụ: Unit 1 · Daily life"
+            placeholder={tr('For example, Unit 1', 'Ví dụ: Unit 1')}
           />
         </label>
         <label className="field">
-          Nội dung TXT
+          {tr('Words', 'Nội dung TXT')}
           <textarea
             value={raw}
             maxLength={1_000_000}
@@ -132,9 +148,7 @@ export function Importer({
               setFileError('');
             }}
             rows={6}
-            placeholder={
-              'apple :: quả táo\ncurious :: tò mò\n\nHoặc:\n1. apple [1*] quả táo [2] quả cam'
-            }
+            placeholder={TINY_SAMPLE()}
           />
         </label>
         {fileError && (
@@ -144,22 +158,32 @@ export function Importer({
         )}
         {raw && parsed.errors.length > 0 && (
           <div className="error" role="alert">
-            <b>Cần sửa trước khi nhập</b>
+            <b>{tr('Fix these lines first', 'Cần sửa trước khi nhập')}</b>
             {parsed.errors.slice(0, 8).map((e, i) => (
               <p key={i}>
-                Dòng {e.line}: {e.message}
+                {tr('Line ', 'Dòng ')}
+                {e.line}: {e.message}
               </p>
             ))}
             {parsed.errors.length > 8 && (
-              <p>Và {parsed.errors.length - 8} lỗi khác.</p>
+              <p>
+                {tr(
+                  `And ${parsed.errors.length - 8} more.`,
+                  `Và ${parsed.errors.length - 8} lỗi khác.`,
+                )}
+              </p>
             )}
           </div>
         )}
         {raw && !parsed.errors.length && (
           <div className="import-preview">
             <div className="success-line">
-              <Check size={17} /> Nhận diện {parsed.questions.length} câu · đáp
-              án đã đánh dấu
+              <Check size={17} />{' '}
+              {tr(
+                count(parsed.questions.length, 'word is', 'words are', '') +
+                  ' ready',
+                `Nhận diện ${parsed.questions.length} câu`,
+              )}
             </div>
             {parsed.questions.slice(0, 3).map((q) => (
               <div className="mini-pair" key={q.id}>
@@ -168,7 +192,12 @@ export function Importer({
               </div>
             ))}
             {parsed.questions.length > 3 && (
-              <small>Và {parsed.questions.length - 3} câu khác…</small>
+              <small>
+                {tr(
+                  `and ${parsed.questions.length - 3} more`,
+                  `và ${parsed.questions.length - 3} câu khác`,
+                )}
+              </small>
             )}
           </div>
         )}
@@ -177,13 +206,13 @@ export function Importer({
             className="text-button"
             onClick={() =>
               download(
-                'tu-vung-mau.txt',
-                'apple :: quả táo\ncurious :: tò mò\nresilient :: kiên cường\nthoughtful :: chu đáo',
+                tr('wordnest-sample.txt', 'tu-vung-mau.txt'),
+                TINY_SAMPLE(),
               )
             }
           >
             <Download size={16} />
-            Tải TXT mẫu
+            {tr('Get a sample file', 'Tải TXT mẫu')}
           </button>
           <button
             className="button primary"
@@ -197,7 +226,7 @@ export function Importer({
             onClick={commit}
           >
             <FileText size={17} />
-            Tạo bộ học
+            {tr('Create deck', 'Tạo bộ học')}
           </button>
         </div>
       </DialogContent>

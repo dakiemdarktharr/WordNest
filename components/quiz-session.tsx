@@ -1,16 +1,14 @@
-'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   XCircle,
-  Trophy,
   Download,
   Timer,
   RotateCcw,
 } from 'lucide-react';
-import { Progress } from '@/components/ui/progress';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   AlertDialog,
@@ -19,7 +17,10 @@ import {
   AlertDialogDescription,
   AlertDialogCancel,
 } from '@/components/ui/alert-dialog';
-import { Speak } from '@/components/controls';
+import { Mark, Speak } from '@/components/controls';
+import { Pips } from '@/components/flashcards';
+import { reducedMotion } from '@/components/nest-canvas';
+import { count, locale, tr } from '@/lib/i18n';
 import {
   completeSession,
   grade,
@@ -29,54 +30,62 @@ import {
   type StudyData,
 } from '@/lib/learning';
 import { answerMastery, advanceMastery } from '@/lib/mastery';
+import { href } from '@/lib/router';
 import { download, sessionScore } from '@/lib/storage';
-export function QuizSession({
-  session,
-  deck,
-  update,
-  onBack,
-  onRetry,
-}: {
+
+type Props = {
   session: Session;
   deck: Deck;
   update: (fn: (d: StudyData) => StudyData) => boolean;
-  onBack: () => void;
   onRetry: (ids: string[]) => void;
-}) {
+};
+export const modeName = (mode: Session['mode']) =>
+  mode === 'test'
+    ? tr('Test', 'Kiểm tra')
+    : mode === 'write'
+      ? tr('Typing', 'Luyện gõ')
+      : tr('Quiz', 'Quiz');
+export function QuizSession(props: Props) {
+  return props.session.finishedAt ? (
+    <Results {...props} />
+  ) : (
+    <Question {...props} />
+  );
+}
+function Question({ session, deck, update }: Props) {
   const q = session.questions[session.index];
-  const isMastery = session.mode !== 'test' && Boolean(session.mastery);
+  const isTest = session.mode === 'test';
+  const isWrite = session.mode === 'write';
+  const isMastery = !isTest && Boolean(session.mastery);
   const answer = isMastery ? session.mastery?.feedback : session.answers[q.id];
   const [selected, setSelected] = useState<string[]>(answer?.selected ?? []);
   const [typed, setTyped] = useState(answer?.typed ?? '');
   const [confirm, setConfirm] = useState(false);
-  const [remaining, setRemaining] = useState(0);
+  const [remaining, setRemaining] = useState<number | null>(null);
   const timerAttempt = useRef(false);
-  const isTest = session.mode === 'test';
+  const nextButton = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const feedback = !isTest && Boolean(answer);
-  const locked = feedback;
   const multi = q.choices.filter((c) => c.correct).length > 1;
   const patch = useCallback(
-    (next: Partial<Session>) => {
-      return update((d) => ({
+    (next: Partial<Session>) =>
+      update((d) => ({
         ...d,
         sessions: d.sessions.map((s) =>
           s.id === session.id ? { ...s, ...next } : s,
         ),
-      }));
-    },
+      })),
     [update, session.id],
   );
   const finish = useCallback(() => {
-    const success = update((d) => completeSession(d, session.id, Date.now()));
-    if (success) setConfirm(false);
+    if (update((d) => completeSession(d, session.id, Date.now())))
+      setConfirm(false);
   }, [update, session.id]);
   useEffect(() => {
-    if (session.finishedAt || !session.deadline) return;
+    if (!session.deadline) return;
+    const deadline = session.deadline;
     const tick = () => {
-      const left = Math.max(
-        0,
-        Math.ceil((session.deadline! - Date.now()) / 1000),
-      );
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
       setRemaining(left);
       if (left === 0 && !timerAttempt.current) {
         timerAttempt.current = true;
@@ -86,35 +95,34 @@ export function QuizSession({
     tick();
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, [session.deadline, session.finishedAt, finish]);
-  const record = useCallback(
-    (ids: string[], text?: string) => {
-      if (session.deadline && Date.now() >= session.deadline) {
-        finish();
-        return false;
-      }
-      if (session.mode !== 'test')
-        return update((d) => ({
-          ...d,
-          sessions: d.sessions.map((s) =>
-            s.id === session.id ? answerMastery(s, ids, text) : s,
-          ),
-        }));
-      return patch({
-        answers: {
-          ...session.answers,
-          [q.id]: {
-            selected: ids,
-            ...(text === undefined ? {} : { typed: text }),
-            correct: grade(q, ids),
-          },
-        },
-      });
-    },
-    [session, q, finish, patch, update],
-  );
+  }, [session.deadline, finish]);
+  useEffect(() => {
+    // Keep the keyboard on the next useful control.
+    if (feedback) nextButton.current?.focus({ preventScroll: true });
+    else if (isWrite && window.matchMedia('(hover: hover)').matches)
+      input.current?.focus({ preventScroll: true });
+  }, [feedback, isWrite]);
+  const record = (ids: string[], text?: string) => {
+    if (session.deadline && Date.now() >= session.deadline) {
+      finish();
+      return false;
+    }
+    if (!isTest)
+      return update((d) => ({
+        ...d,
+        sessions: d.sessions.map((s) =>
+          s.id === session.id ? answerMastery(s, ids, text) : s,
+        ),
+      }));
+    return patch({
+      answers: {
+        ...session.answers,
+        [q.id]: { selected: ids, correct: grade(q, ids) },
+      },
+    });
+  };
   function choose(id: string) {
-    if (locked) return;
+    if (feedback) return;
     const next = multi
       ? selected.includes(id)
         ? selected.filter((v) => v !== id)
@@ -123,371 +131,240 @@ export function QuizSession({
     if ((isTest || !multi) && !record(next)) return;
     setSelected(next);
   }
-  const score = sessionScore(session);
-  const wrong = session.questions.filter(
-    (q) => !session.answers[q.id]?.correct,
-  );
-  if (session.finishedAt)
-    return (
-      <div className="study-page">
-        <button className="text-button back-button" onClick={onBack}>
-          <ArrowLeft size={17} />
-          Bộ từ của bạn
-        </button>
-        <div className="result-hero">
-          <div className="trophy">
-            <Trophy size={34} />
-          </div>
-          <p className="eyebrow">MỘT BƯỚC TIẾN MỚI</p>
-          <h1>
-            {isMastery
-              ? 'Bạn đã chọn đúng toàn bộ bộ câu hỏi!'
-              : score.correct === score.total
-                ? 'Bạn đã làm đúng tất cả!'
-                : 'Hoàn thành lượt học!'}
-          </h1>
-          <p className="muted">{deck.title}</p>
-          {isMastery && (
-            <p className="correct-text">
-              Đã luyện đúng {score.total} / {score.total} câu (100%).
-            </p>
-          )}
-          <div className="result-score">
-            {Math.round((score.correct / score.total) * 100)}
-            <span>%</span>
-          </div>
-          {isMastery && (
-            <p className="muted">
-              Điểm lần đầu · {session.mastery?.attempts} lượt trả lời để hoàn
-              thành
-            </p>
-          )}
-          <p>
-            {score.correct} / {score.total} câu đúng ·{' '}
-            {Object.keys(session.answers).length} câu đã trả lời
-          </p>
-          <div className="button-row">
-            <button
-              className="button primary"
-              disabled={!wrong.length}
-              onClick={() => onRetry(wrong.map((q) => q.id))}
-            >
-              <RotateCcw size={17} />
-              Ôn {wrong.length} câu chưa đúng
-            </button>
-            <button
-              className="button"
-              onClick={() =>
-                download(
-                  'ket-qua-wordnest.txt',
-                  'WORDNEST · ' +
-                    deck.title +
-                    '\n' +
-                    new Date(session.finishedAt!).toLocaleString('vi-VN') +
-                    (isMastery
-                      ? '\nĐiểm lần đầu (đã luyện đến khi đúng tất cả)'
-                      : '') +
-                    '\nĐúng: ' +
-                    score.correct +
-                    '/' +
-                    score.total +
-                    '\n\n' +
-                    session.questions
-                      .map((q, i) => {
-                        const a = session.answers[q.id];
-                        return (
-                          i +
-                          1 +
-                          '. ' +
-                          q.prompt +
-                          '\nTrả lời: ' +
-                          (a
-                            ? (a.typed ??
-                              q.choices
-                                .filter((c) => a.selected.includes(c.id))
-                                .map((c) => c.text)
-                                .join(' · '))
-                            : 'Chưa trả lời') +
-                          '\nĐáp án: ' +
-                          (session.mode === 'write' && session.reverse
-                            ? q.prompt
-                            : solution(q)) +
-                          '\nKết quả: ' +
-                          (a?.correct ? 'Đúng' : 'Chưa đúng')
-                        );
-                      })
-                      .join('\n\n'),
-                )
-              }
-            >
-              <Download size={17} />
-              Tải kết quả
-            </button>
-          </div>
-        </div>
-        <output className="small center muted">
-          Lịch ôn đã cập nhật: câu đúng được giãn lịch, câu sai hoặc bỏ trống ôn
-          lại sau 1 phút.{' '}
-          {isMastery &&
-            'Áp dụng kết quả lần trả lời đầu, kể cả câu đã sửa đúng trong lượt này.'}
-        </output>
-        <section className="panel">
-          <h2>Xem lại để nhớ lâu hơn</h2>
-          {session.questions.map((q, i) => {
-            const a = session.answers[q.id];
-            return (
-              <div className="review-row" key={q.id}>
-                <span className={a?.correct ? 'correct-text' : 'wrong-text'}>
-                  {a?.correct ? (
-                    <CheckCircle2 size={22} />
-                  ) : (
-                    <XCircle size={22} />
-                  )}
-                </span>
-                <div>
-                  <h3>
-                    {i + 1}.{' '}
-                    {session.mode === 'write' && session.reverse
-                      ? solution(q)
-                      : q.prompt}
-                  </h3>
-                  <p className="muted">
-                    {isMastery ? 'Lần đầu bạn trả lời: ' : 'Bạn trả lời: '}{' '}
-                    {a
-                      ? (a.typed ??
-                        (q.choices
-                          .filter((c) => a.selected.includes(c.id))
-                          .map((c) => c.text)
-                          .join(' · ') ||
-                          'Chưa chọn'))
-                      : 'Chưa trả lời'}
-                  </p>
-                  <p className="correct-text">
-                    Đáp án:{' '}
-                    {session.mode === 'write' && session.reverse
-                      ? q.prompt
-                      : solution(q)}
-                  </p>
-                  {q.explanation && (
-                    <p className="explanation">{q.explanation}</p>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      </div>
-    );
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (isWrite || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (
+        (e.target as HTMLElement).closest(
+          '[role="dialog"],[role="alertdialog"]',
+        )
+      )
+        return;
+      const choice = q.choices[Number(e.key) - 1];
+      if (choice) choose(choice.id);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+  const total = session.questions.length;
+  const passed = isMastery
+    ? total - (session.mastery?.queue.length ?? 0)
+    : Object.keys(session.answers).length;
+  const unanswered = total - Object.keys(session.answers).length;
+  const rightAnswer = isWrite && session.reverse ? q.prompt : solution(q);
+  const lastOne = session.mastery?.queue.length === 1;
   return (
-    <div className="study-page">
-      <button className="text-button back-button" onClick={onBack}>
-        <ArrowLeft size={17} />
-        Tạm nghỉ
-      </button>
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">{deck.title}</p>
-          <h1>
-            {session.mode === 'test'
-              ? 'Kiểm tra'
-              : session.mode === 'write'
-                ? 'Luyện gõ từ vựng'
-                : 'Luyện tập'}
-          </h1>
-        </div>
-        {session.deadline ? (
-          <span
-            className={'score-chip ' + (remaining < 30 ? 'wrong-text' : '')}
-          >
+    <div className="study">
+      <a className="back" href={href({ name: 'deck', id: deck.id })}>
+        <ArrowLeft size={18} />
+        {tr('Save and leave', 'Lưu và tạm nghỉ')}
+      </a>
+      <div className="study-head">
+        <h1 tabIndex={-1}>{modeName(session.mode)}</h1>
+        {remaining !== null && (
+          <span className={'timer ' + (remaining < 30 ? 'low' : '')}>
             <Timer size={18} />
             {Math.floor(remaining / 60)}:
             {String(remaining % 60).padStart(2, '0')}
           </span>
-        ) : null}
+        )}
       </div>
-      <div className="row-between progress-label">
-        <span>
-          Câu {session.index + 1} / {session.questions.length}
-        </span>
-        <span>
-          {isMastery
-            ? session.questions.length -
-              (session.mastery?.queue.length ?? 0) +
-              ' / ' +
-              session.questions.length +
-              ' câu đã vượt qua'
-            : Object.keys(session.answers).length + ' câu đã trả lời'}
-        </span>
-      </div>
-      <Progress
-        value={
-          ((isMastery
-            ? session.questions.length - (session.mastery?.queue.length ?? 0)
-            : Object.keys(session.answers).length) /
-            session.questions.length) *
-          100
+      <Pips
+        done={passed}
+        total={total}
+        label={
+          isTest
+            ? tr('Questions answered', 'Số câu đã trả lời')
+            : tr('Questions passed', 'Số câu đã vượt qua')
         }
-        aria-label="Tiến độ trả lời"
       />
-      <section className="quiz-card">
-        <div className="row-between">
-          <span className="pill">
-            {session.mode === 'write'
+      <motion.section
+        className="question"
+        initial={{ opacity: 0, x: 36 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+      >
+        <div
+          className={'question-head' + (isWrite || multi ? '' : ' beside')}
+        >
+          <p className={isWrite || multi ? '' : 'sr-only'}>
+            {isWrite
               ? session.reverse
-                ? 'GÕ TỪ TIẾNG ANH'
-                : 'GÕ NGHĨA TRONG BỘ TỪ'
+                ? tr('Type the word that means', 'Gõ từ có nghĩa là')
+                : tr('Type the meaning of', 'Gõ nghĩa của từ')
               : multi
-                ? 'CHỌN TẤT CẢ ĐÁP ÁN ĐÚNG'
-                : 'CHỌN MỘT ĐÁP ÁN'}
-          </span>
-          {!(session.mode === 'write' && session.reverse && !feedback) && (
+                ? tr('Choose every right answer', 'Chọn tất cả đáp án đúng')
+                : tr('Choose the right answer', 'Chọn đáp án đúng')}
+          </p>
+          {!(isWrite && session.reverse && !feedback) && (
             <Speak text={q.prompt} />
           )}
         </div>
-        <h2 className="quiz-prompt">
-          {session.mode === 'write' && session.reverse ? solution(q) : q.prompt}
+        <h2
+          className={
+            'prompt ' +
+            ((isWrite && session.reverse ? solution(q) : q.prompt).length > 28
+              ? 'long'
+              : '')
+          }
+        >
+          {isWrite && session.reverse ? solution(q) : q.prompt}
         </h2>
-        {session.mode === 'write' ? (
+        {isWrite ? (
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!locked && typed.trim()) record([], typed);
+              if (!feedback && typed.trim()) record([], typed);
             }}
           >
-            <input
-              type="text"
-              aria-label="Câu trả lời"
-              className="writing-input"
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={typed}
-              readOnly={locked}
-              onChange={(e) => setTyped(e.target.value)}
-              placeholder={
-                session.reverse ? 'Nhập từ tiếng Anh…' : 'Nhập nghĩa…'
+            <div
+              className={
+                'write-row ' +
+                (feedback ? (answer?.correct ? 'right' : 'wrong') : '')
               }
-            />
-            <p className="small muted">
-              Không phân biệt chữ hoa/thường. Dấu và dấu câu phải khớp với bộ
-              từ.
+            >
+              <input
+                ref={input}
+                type="text"
+                aria-label={tr('Your answer', 'Câu trả lời')}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={typed}
+                readOnly={feedback}
+                onChange={(e) => setTyped(e.target.value)}
+                placeholder={
+                  session.reverse
+                    ? tr('Type the word', 'Nhập từ tiếng Anh')
+                    : tr('Type the meaning', 'Nhập nghĩa')
+                }
+              />
+              {!feedback && (
+                <button
+                  className="button primary"
+                  disabled={!typed.trim()}
+                  type="submit"
+                >
+                  {tr('Check answer', 'Kiểm tra đáp án')}
+                </button>
+              )}
+            </div>
+            <p className="hint">
+              {tr(
+                'Capital letters do not matter. Accents and punctuation do.',
+                'Không phân biệt chữ hoa/thường. Dấu và dấu câu phải khớp với bộ từ.',
+              )}
             </p>
-            {!locked && (
-              <button
-                className="button primary"
-                disabled={!typed.trim()}
-                type="submit"
-              >
-                Kiểm tra đáp án <ArrowRight size={17} />
-              </button>
-            )}
           </form>
         ) : (
-          <div className="answer-grid">
-            {q.choices.map((c, i) => (
-              <div
-                key={c.id}
-                className={
-                  'answer-option ' +
-                  (selected.includes(c.id) ? 'selected ' : '') +
-                  (feedback
-                    ? c.correct
-                      ? 'correct'
-                      : answer?.selected.includes(c.id)
-                        ? 'incorrect'
-                        : ''
-                    : '')
-                }
-              >
-                {multi ? (
-                  <label>
-                    <Checkbox
-                      checked={selected.includes(c.id)}
-                      onCheckedChange={() => choose(c.id)}
-                      disabled={locked}
-                    />
-                    <span>{c.text}</span>
-                  </label>
-                ) : (
-                  <button
-                    aria-pressed={selected.includes(c.id)}
-                    disabled={locked}
-                    onClick={() => choose(c.id)}
-                  >
-                    <span className="answer-letter">
-                      {String.fromCharCode(65 + i)}
-                    </span>
-                    <span>{c.text}</span>
-                  </button>
-                )}
-              </div>
-            ))}
+          <div className="answers">
+            {q.choices.map((c, i) => {
+              const on = selected.includes(c.id);
+              const state = feedback
+                ? c.correct
+                  ? 'right'
+                  : on
+                    ? 'wrong'
+                    : 'quiet'
+                : on
+                  ? 'on'
+                  : '';
+              return multi ? (
+                <label key={c.id} className={'answer ' + state}>
+                  <Checkbox
+                    checked={on}
+                    onCheckedChange={() => choose(c.id)}
+                    disabled={feedback}
+                  />
+                  <span>{c.text}</span>
+                  {feedback && c.correct && <Mark />}
+                </label>
+              ) : (
+                <button
+                  key={c.id}
+                  className={'answer ' + state}
+                  aria-pressed={on}
+                  disabled={feedback}
+                  onClick={() => choose(c.id)}
+                >
+                  <kbd>{i + 1}</kbd>
+                  <span>{c.text}</span>
+                  {feedback && c.correct && <Mark />}
+                  {feedback && on && !c.correct && <XCircle size={20} />}
+                </button>
+              );
+            })}
           </div>
         )}
-        {feedback && (
-          <output
-            className={
-              'feedback ' + (answer?.correct ? 'positive' : 'negative')
-            }
-          >
-            <b>
-              {answer?.correct
-                ? 'Chính xác, làm tốt lắm!'
-                : 'Chưa đúng — câu này sẽ xuất hiện lại.'}
-            </b>
-            {!answer?.correct && (
-              <p>
-                Đáp án:{' '}
-                {session.mode === 'write' && session.reverse
-                  ? q.prompt
-                  : solution(q)}
-              </p>
-            )}
-            {q.explanation && <p>{q.explanation}</p>}
-          </output>
-        )}
-        <div className="quiz-actions">
+        <output
+          className={
+            'feedback ' +
+            (feedback ? (answer?.correct ? 'right' : 'wrong') : 'empty')
+          }
+        >
+          {feedback && (
+            <>
+              <b>
+                {answer?.correct
+                  ? tr('Right.', 'Chính xác!')
+                  : tr(
+                      'Not quite. This one will come back.',
+                      'Chưa đúng. Câu này sẽ xuất hiện lại.',
+                    )}
+              </b>
+              {!answer?.correct && (
+                <span>
+                  {tr('Answer: ', 'Đáp án: ')}
+                  {rightAnswer}
+                </span>
+              )}
+              {q.explanation && <span>{q.explanation}</span>}
+            </>
+          )}
+        </output>
+        <div className="question-actions">
           {isTest && (
             <button
               className="button"
               disabled={session.index === 0}
               onClick={() => patch({ index: session.index - 1 })}
             >
-              <ArrowLeft size={16} />
-              Câu trước
+              <ArrowLeft size={17} />
+              {tr('Previous', 'Câu trước')}
             </button>
           )}
-          {!isTest && multi && !locked && session.mode !== 'write' && (
+          {!isTest && !isWrite && multi && !feedback && (
             <button
               className="button primary"
               disabled={!selected.length}
               onClick={() => record(selected)}
             >
-              Kiểm tra đáp án
+              {tr('Check answer', 'Kiểm tra đáp án')}
             </button>
           )}
-          {isMastery && locked && (
+          {isMastery && feedback && (
             <button
+              ref={nextButton}
               className="button primary"
               onClick={() =>
                 update((d) => advanceMastery(d, session.id, Date.now()))
               }
             >
-              {session.mastery?.queue.length === 1 && answer?.correct
-                ? 'Hoàn thành lượt học'
-                : session.mastery?.queue.length === 1
-                  ? 'Thử lại câu này'
-                  : 'Câu tiếp theo'}
+              {lastOne && answer?.correct
+                ? tr('See results', 'Xem kết quả')
+                : lastOne
+                  ? tr('Try it again', 'Thử lại câu này')
+                  : tr('Next question', 'Câu tiếp theo')}
               <ArrowRight size={17} />
             </button>
           )}
           {isTest &&
-            (session.index < session.questions.length - 1 ? (
+            (session.index < total - 1 ? (
               <button
                 className="button primary"
                 onClick={() => patch({ index: session.index + 1 })}
               >
-                Câu tiếp theo
+                {tr('Next question', 'Câu tiếp theo')}
                 <ArrowRight size={17} />
               </button>
             ) : (
@@ -495,13 +372,16 @@ export function QuizSession({
                 className="button primary"
                 onClick={() => setConfirm(true)}
               >
-                Nộp bài
+                {tr('Hand in', 'Nộp bài')}
               </button>
             ))}
         </div>
-      </section>
+      </motion.section>
       {isTest && (
-        <div className="question-map" aria-label="Chuyển đến câu hỏi">
+        <fieldset
+          className="question-map"
+          aria-label={tr('Go to a question', 'Chuyển đến câu hỏi')}
+        >
           {session.questions.map((item, i) => (
             <button
               key={item.id}
@@ -510,9 +390,11 @@ export function QuizSession({
                 (i === session.index ? 'current' : '')
               }
               aria-label={
-                'Câu ' +
+                tr('Question ', 'Câu ') +
                 (i + 1) +
-                (session.answers[item.id] ? ', đã trả lời' : ', chưa trả lời')
+                (session.answers[item.id]
+                  ? tr(', answered', ', đã trả lời')
+                  : tr(', not answered', ', chưa trả lời'))
               }
               aria-current={i === session.index ? 'step' : undefined}
               onClick={() => patch({ index: i })}
@@ -520,32 +402,185 @@ export function QuizSession({
               {i + 1}
             </button>
           ))}
-        </div>
+        </fieldset>
       )}
-      <p className="small center muted">
-        {isTest
-          ? 'Đáp án và giải thích sẽ hiện sau khi nộp bài.'
-          : 'Câu sai sẽ xuất hiện lại. Hoàn thành khi đã trả lời đúng tất cả câu.'}
-      </p>
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
-          <AlertDialogTitle>Nộp bài và xem kết quả?</AlertDialogTitle>
+          <AlertDialogTitle>
+            {tr('Hand in this test?', 'Nộp bài và xem kết quả?')}
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            {session.questions.length - Object.keys(session.answers).length > 0
-              ? 'Còn ' +
-                (session.questions.length -
-                  Object.keys(session.answers).length) +
-                ' câu chưa trả lời; các câu này được tính là chưa đúng.'
-              : 'Bạn đã trả lời tất cả các câu.'}
+            {unanswered > 0
+              ? tr(
+                  `${unanswered} ${unanswered === 1 ? 'question has' : 'questions have'} no answer and will count as wrong.`,
+                  `Còn ${unanswered} câu chưa trả lời; các câu này được tính là chưa đúng.`,
+                )
+              : tr(
+                  'You answered every question.',
+                  'Bạn đã trả lời tất cả các câu.',
+                )}
           </AlertDialogDescription>
-          <div className="button-row">
-            <AlertDialogCancel>Tiếp tục làm</AlertDialogCancel>
+          <div className="button-row end">
+            <AlertDialogCancel>
+              {tr('Keep working', 'Tiếp tục làm')}
+            </AlertDialogCancel>
             <button className="button primary" onClick={finish}>
-              Nộp bài
+              {tr('Hand in', 'Nộp bài')}
             </button>
           </div>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+function Results({ session, deck, onRetry }: Props) {
+  const score = sessionScore(session);
+  const percent = Math.round((score.correct / score.total) * 100);
+  const isMastery = session.mode !== 'test' && Boolean(session.mastery);
+  const wrong = session.questions.filter(
+    (q) => !session.answers[q.id]?.correct,
+  );
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const finishedAt = session.finishedAt ?? 0;
+  useEffect(() => {
+    // Celebrate a fresh result, not every later visit to the history.
+    if (Date.now() - finishedAt > 4000 || reducedMotion() || !score.correct)
+      return;
+    let stop: (() => void) | undefined;
+    let live = true;
+    void import('@/components/scene/small')
+      .then((m) => {
+        if (live && canvas.current)
+          stop = m.starShower(canvas.current, 14 + Math.round(percent * 0.5));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [finishedAt, percent, score.correct]);
+  const given = (q: Session['questions'][number]) => {
+    const a = session.answers[q.id];
+    return a
+      ? (a.typed ??
+          (q.choices
+            .filter((c) => a.selected.includes(c.id))
+            .map((c) => c.text)
+            .join(' · ') ||
+            tr('Nothing chosen', 'Chưa chọn')))
+      : tr('No answer', 'Chưa trả lời');
+  };
+  const swap = session.mode === 'write' && session.reverse;
+  const save = () =>
+    download(
+      tr('wordnest-results.txt', 'ket-qua-wordnest.txt'),
+      [
+        'WordNest: ' + deck.title,
+        new Date(finishedAt).toLocaleString(locale()),
+        tr('Right: ', 'Đúng: ') +
+          score.correct +
+          '/' +
+          score.total +
+          (isMastery ? tr(' on the first try', ' ở lần trả lời đầu') : ''),
+        ...session.questions.map(
+          (q, i) =>
+            `\n${i + 1}. ${swap ? solution(q) : q.prompt}\n` +
+            tr('You answered: ', 'Trả lời: ') +
+            given(q) +
+            '\n' +
+            tr('Answer: ', 'Đáp án: ') +
+            (swap ? q.prompt : solution(q)),
+        ),
+      ].join('\n'),
+    );
+  return (
+    <div className="study">
+      <a className="back" href={href({ name: 'deck', id: deck.id })}>
+        <ArrowLeft size={18} />
+        {deck.title}
+      </a>
+      <section className="result">
+        <canvas ref={canvas} className="shower" aria-hidden="true" />
+        <motion.p
+          className="result-score"
+          initial={{ scale: 0.6, rotate: -8 }}
+          animate={{ scale: 1, rotate: 0 }}
+          transition={{ type: 'spring', stiffness: 260, damping: 14 }}
+        >
+          {score.correct}
+          <span>/{score.total}</span>
+        </motion.p>
+        <h1 tabIndex={-1}>
+          {score.correct === score.total
+            ? tr('Every one right', 'Đúng tất cả')
+            : isMastery
+              ? tr('You got them all in the end', 'Cuối cùng bạn đã đúng hết')
+              : tr('Test handed in', 'Đã nộp bài')}
+        </h1>
+        <p>
+          {isMastery
+            ? tr(
+                `Right on the first try: ${percent}%. It took ${count(session.mastery?.attempts ?? 0, 'answer', 'answers', '')} to finish.`,
+                `Đúng ngay lần đầu: ${percent}%. Bạn cần ${session.mastery?.attempts} lượt trả lời để hoàn thành.`,
+              )
+            : tr(`That is ${percent}%.`, `Đạt ${percent}%.`)}{' '}
+          {tr(
+            'Your review dates are updated: right answers wait longer, missed ones return within a minute.',
+            'Lịch ôn đã cập nhật: câu đúng được giãn lịch, câu sai quay lại sau 1 phút.',
+          )}
+        </p>
+        <div className="button-row center">
+          {wrong.length > 0 ? (
+            <button
+              className="button primary"
+              onClick={() => onRetry(wrong.map((q) => q.id))}
+            >
+              <RotateCcw size={17} />
+              {tr(
+                `Practise the ${wrong.length === 1 ? 'word' : wrong.length + ' words'} you missed`,
+                `Ôn ${wrong.length} câu chưa đúng`,
+              )}
+            </button>
+          ) : (
+            <a className="button primary" href={href({ name: 'progress' })}>
+              {tr('See my nest', 'Xem tổ của tôi')}
+            </a>
+          )}
+          <button className="button" onClick={save}>
+            <Download size={17} />
+            {tr('Save results', 'Tải kết quả')}
+          </button>
+        </div>
+      </section>
+      <section className="sheet">
+        <h2>{tr('Your answers', 'Câu trả lời của bạn')}</h2>
+        <ul className="review-list">
+          {session.questions.map((q) => {
+            const ok = session.answers[q.id]?.correct;
+            return (
+              <li key={q.id} className={ok ? 'ok' : 'missed'}>
+                {ok ? (
+                  <CheckCircle2 size={22} aria-label={tr('Right', 'Đúng')} />
+                ) : (
+                  <XCircle size={22} aria-label={tr('Missed', 'Sai')} />
+                )}
+                <div>
+                  <h3>{swap ? solution(q) : q.prompt}</h3>
+                  <p>{swap ? q.prompt : solution(q)}</p>
+                  {!ok && (
+                    <p className="yours">
+                      {tr('You answered: ', 'Bạn trả lời: ')}
+                      {given(q)}
+                    </p>
+                  )}
+                  {q.explanation && <p className="muted">{q.explanation}</p>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
     </div>
   );
 }

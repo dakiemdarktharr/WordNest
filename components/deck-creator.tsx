@@ -4,9 +4,9 @@ import {
   Dialog,
   DialogContent,
   DialogTitle,
-  DialogDescription,
 } from '@/components/ui/dialog';
 import { createVocabularyDeck, type VocabularyRow } from '@/lib/deck-builder';
+import { tr } from '@/lib/i18n';
 import { type Deck } from '@/lib/learning';
 
 export function DeckCreator({
@@ -27,7 +27,10 @@ export function DeckCreator({
     try {
       if (!onCreate(createVocabularyDeck(title, rows))) {
         setError(
-          'Chưa lưu được bộ từ. Kiểm tra dung lượng hoặc thông báo bộ nhớ trong app.',
+          tr(
+            'The deck was not saved. Storage on this device may be full.',
+            'Chưa lưu được bộ từ. Bộ nhớ thiết bị có thể đã đầy.',
+          ),
         );
         return;
       }
@@ -36,7 +39,11 @@ export function DeckCreator({
       setError('');
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Không tạo được bộ từ.');
+      setError(
+        e instanceof Error
+          ? e.message
+          : tr('The deck could not be created.', 'Không tạo được bộ từ.'),
+      );
     }
   }
   return (
@@ -47,13 +54,11 @@ export function DeckCreator({
       }}
     >
       <DialogContent className="import-dialog">
-        <DialogTitle className="dialog-title">Tạo bộ từ mới</DialogTitle>
-        <DialogDescription>
-          Nhập từ và nghĩa để học ngay trên thiết bị. Từ 2 nghĩa khác nhau có
-          thể tạo quiz; từ 4 nghĩa sẽ có 4 lựa chọn.
-        </DialogDescription>
+        <DialogTitle className="dialog-title">
+          {tr('Type in some words', 'Tạo bộ từ mới')}
+        </DialogTitle>
         <label className="field">
-          Tên bộ từ
+          {tr('Deck name', 'Tên bộ từ')}
           <input
             type="text"
             value={title}
@@ -62,14 +67,18 @@ export function DeckCreator({
               setTitle(e.target.value);
               setError('');
             }}
-            placeholder="Ví dụ: Travel vocabulary"
+            placeholder={tr(
+              'For example, Travel words',
+              'Ví dụ: Từ vựng du lịch',
+            )}
           />
         </label>
         <div className="vocabulary-editor">
           {rows.map((row, i) => (
             <div className="vocabulary-editor-row" key={i}>
               <label className="field">
-                Từ {i + 1}
+                {tr('Word ', 'Từ ')}
+                {i + 1}
                 <input
                   type="text"
                   value={row.term}
@@ -85,7 +94,8 @@ export function DeckCreator({
                 />
               </label>
               <label className="field">
-                Nghĩa {i + 1}
+                {tr('Meaning ', 'Nghĩa ')}
+                {i + 1}
                 <input
                   type="text"
                   value={row.meaning}
@@ -102,7 +112,7 @@ export function DeckCreator({
               </label>
               <button
                 className="icon-button danger"
-                aria-label={'Xóa dòng ' + (i + 1)}
+                aria-label={tr('Remove row ', 'Xóa dòng ') + (i + 1)}
                 disabled={rows.length === 1}
                 onClick={() => setRows(rows.filter((_, n) => n !== i))}
               >
@@ -123,10 +133,10 @@ export function DeckCreator({
             onClick={() => setRows([...rows, { term: '', meaning: '' }])}
           >
             <Plus size={17} />
-            Thêm từ
+            {tr('Add a row', 'Thêm từ')}
           </button>
           <button className="button primary" onClick={commit}>
-            Lưu bộ từ
+            {tr('Create deck', 'Lưu bộ từ')}
           </button>
         </div>
       </DialogContent>

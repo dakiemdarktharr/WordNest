@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
+import { tr } from '@/lib/i18n';
 import { loadTheme, THEME_KEY, type Theme } from '@/lib/theme';
 export function ThemeToggle() {
   const [theme, setTheme] = useState<Theme>(() =>
     document.documentElement.classList.contains('dark') ? 'dark' : 'light',
   );
-  const [error, setError] = useState('');
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
@@ -22,36 +22,26 @@ export function ThemeToggle() {
     window.addEventListener('storage', changed);
     return () => window.removeEventListener('storage', changed);
   }, []);
+  const label =
+    theme === 'light'
+      ? tr('Switch to dark colours', 'Chuyển sang giao diện tối')
+      : tr('Switch to light colours', 'Chuyển sang giao diện sáng');
   return (
-    <div className="theme-control">
-      <button
-        className="button"
-        aria-label={
-          theme === 'light'
-            ? 'Chuyển sang giao diện tối'
-            : 'Chuyển sang giao diện sáng'
+    <button
+      className="icon-button"
+      aria-label={label}
+      title={label}
+      onClick={() => {
+        const next = theme === 'light' ? 'dark' : 'light';
+        setTheme(next);
+        try {
+          localStorage.setItem(THEME_KEY, next);
+        } catch {
+          /* The colours still change for this visit. */
         }
-        onClick={() => {
-          const next = theme === 'light' ? 'dark' : 'light';
-          setTheme(next);
-          try {
-            localStorage.setItem(THEME_KEY, next);
-            setError('');
-          } catch {
-            setError(
-              'Giao diện chỉ áp dụng lần này vì không lưu được tùy chọn.',
-            );
-          }
-        }}
-      >
-        {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
-        <span>{theme === 'light' ? 'Tối' : 'Sáng'}</span>
-      </button>
-      {error && (
-        <span className="speech-error" role="alert">
-          {error}
-        </span>
-      )}
-    </div>
+      }}
+    >
+      {theme === 'light' ? <Moon size={20} /> : <Sun size={20} />}
+    </button>
   );
 }

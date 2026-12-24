@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts';
 export type Choice = { id: string; text: string; correct: boolean };
 export type Question = {
   id: string;
@@ -54,12 +55,25 @@ export function parseTxt(raw: string): {
   if (!text.trim())
     return {
       questions: [],
-      errors: [{ line: 1, message: 'File chưa có nội dung.' }],
+      errors: [
+        {
+          line: 1,
+          message: tr('The file is empty.', 'File chưa có nội dung.'),
+        },
+      ],
     };
   if (new TextEncoder().encode(raw).length > MAX_FILE_BYTES)
     return {
       questions: [],
-      errors: [{ line: 1, message: 'File quá lớn. Tối đa 1 MB.' }],
+      errors: [
+        {
+          line: 1,
+          message: tr(
+            'The file is too large. The limit is 1 MB.',
+            'File quá lớn. Tối đa 1 MB.',
+          ),
+        },
+      ],
     };
   const questions: Question[] = [];
   if (!/^\d+[.)]\s/m.test(text)) {
@@ -71,7 +85,10 @@ export function parseTxt(raw: string): {
       if (sep < 1 || !prompt || !answer) {
         errors.push({
           line: i + 1,
-          message: 'Dùng dạng từ tiếng Anh :: nghĩa tiếng Việt.',
+          message: tr(
+            'Write each line as word :: meaning.',
+            'Viết mỗi dòng theo dạng từ :: nghĩa.',
+          ),
         });
         return;
       }
@@ -89,20 +106,39 @@ export function parseTxt(raw: string): {
       return {
         questions: [],
         errors: [
-          { line: 1, message: 'Tối đa 1000 câu mỗi bộ. Hãy tách file.' },
+          {
+            line: 1,
+            message: tr(
+              'A deck holds up to 1000 questions. Split the file.',
+              'Tối đa 1000 câu mỗi bộ. Hãy tách file.',
+            ),
+          },
         ],
       };
     if (text.slice(0, starts[0]?.index).trim())
       errors.push({
         line: 1,
-        message: 'Mỗi câu bắt đầu bằng số và dấu chấm, ví dụ: 1. Câu hỏi.',
+        message: tr(
+          'Start each question with a number and a full stop, like 1. Question.',
+          'Mỗi câu bắt đầu bằng số và dấu chấm, ví dụ: 1. Câu hỏi.',
+        ),
       });
     const numbers = new Set<string>();
+    let line = 1;
+    let counted = 0;
     starts.forEach((match, i) => {
-      const line = text.slice(0, match.index).split('\n').length;
+      // Count on from the last question; recounting from the top is slow.
+      line += text.slice(counted, match.index).split('\n').length - 1;
+      counted = match.index;
       const number = match[1];
       if (numbers.has(number))
-        errors.push({ line, message: 'Số câu ' + number + ' bị trùng.' });
+        errors.push({
+          line,
+          message: tr(
+            'Question number ' + number + ' is used twice.',
+            'Số câu ' + number + ' bị trùng.',
+          ),
+        });
       numbers.add(number);
       const body = text
         .slice(
@@ -110,7 +146,9 @@ export function parseTxt(raw: string): {
           starts[i + 1]?.index ?? text.length,
         )
         .trim();
-      const explanationAt = body.search(/^\s*(?:Giải thích|Explanation):\s*/im);
+      const explanationAt = body.search(
+        /^[^\S\n]*(?:Giải thích|Explanation):/im,
+      );
       const content =
         explanationAt < 0 ? body : body.slice(0, explanationAt).trim();
       const explanation =
@@ -118,26 +156,32 @@ export function parseTxt(raw: string): {
           ? ''
           : body
               .slice(explanationAt)
-              .replace(/^\s*(?:Giải thích|Explanation):\s*/i, '')
+              .replace(/^[^\S\n]*(?:Giải thích|Explanation):/i, '')
               .trim();
       // Prefer answer labels at the start of lines. Bracketed mathematical
       // expressions within a prompt or choice are ordinary text.
       const lineLabels = [
-        ...content.matchAll(/^[ \t]*\[(\d+)(?:[ \t]*(\\?\*))?[ \t]*\](?=[ \t]|$)/gm),
+        ...content.matchAll(
+          /^[ \t]*\[(\d+)(?:[ \t]*(\\?\*))?[ \t]*\](?=[ \t]|$)/gm,
+        ),
       ];
       const multiline = lineLabels.length >= 2;
       const markers = multiline
         ? lineLabels
         : [...content.matchAll(/\[(\d+)(?:[ \t]*(\\?\*))?[ \t]*\]/g)];
       const withoutLabels = multiline
-        ? content.replace(/^[ \t]*\[(\d+)(?:[ \t]*(\\?\*))?[ \t]*\](?=[ \t]|$)/gm, '')
+        ? content.replace(
+            /^[ \t]*\[(\d+)(?:[ \t]*(\\?\*))?[ \t]*\](?=[ \t]|$)/gm,
+            '',
+          )
         : content.replace(/\[(\d+)(?:[ \t]*(\\?\*))?[ \t]*\]/g, '');
-      if (
-        /\[\d+[ \t\\*]+\]/.test(withoutLabels)
-      )
+      if (/\[\d+[ \t\\*]+\]/.test(withoutLabels))
         errors.push({
           line,
-          message: 'Dấu đáp án không hợp lệ. Dùng [1] hoặc [1*].',
+          message: tr(
+            'That answer label is not valid. Use [1] or [1*].',
+            'Dấu đáp án không hợp lệ. Dùng [1] hoặc [1*].',
+          ),
         });
       const prompt = content
         .slice(0, markers[0]?.index ?? content.length)
@@ -153,24 +197,44 @@ export function parseTxt(raw: string): {
           .trim(),
       }));
       if (!prompt)
-        errors.push({ line, message: 'Câu ' + number + ' chưa có nội dung.' });
+        errors.push({
+          line,
+          message: tr(
+            'Question ' + number + ' has no text.',
+            'Câu ' + number + ' chưa có nội dung.',
+          ),
+        });
       if (choices.length < 2 || choices.length > 10)
         errors.push({
           line,
-          message:
+          message: tr(
+            'Question ' + number + ' needs 2 to 10 answers like [1], [2*].',
             'Câu ' + number + ' cần từ 2 đến 10 đáp án dạng [1], [2*]...',
+          ),
         });
       if (choices.some((c) => !c.text))
-        errors.push({ line, message: 'Câu ' + number + ' có đáp án trống.' });
+        errors.push({
+          line,
+          message: tr(
+            'Question ' + number + ' has an empty answer.',
+            'Câu ' + number + ' có đáp án trống.',
+          ),
+        });
       if (!choices.some((c) => c.correct))
         errors.push({
           line,
-          message: 'Câu ' + number + ' thiếu dấu * cho đáp án đúng.',
+          message: tr(
+            'Question ' + number + ' has no * on its right answer.',
+            'Câu ' + number + ' thiếu dấu * cho đáp án đúng.',
+          ),
         });
       if (new Set(choices.map((c) => c.id)).size !== choices.length)
         errors.push({
           line,
-          message: 'Câu ' + number + ' bị trùng số đáp án.',
+          message: tr(
+            'Question ' + number + ' uses the same answer number twice.',
+            'Câu ' + number + ' bị trùng số đáp án.',
+          ),
         });
       questions.push({
         id: 'q' + (i + 1),
@@ -182,7 +246,13 @@ export function parseTxt(raw: string): {
     });
   }
   if (questions.length > MAX_QUESTIONS)
-    errors.push({ line: 1, message: 'Tối đa 1000 câu mỗi bộ. Hãy tách file.' });
+    errors.push({
+      line: 1,
+      message: tr(
+        'A deck holds up to 1000 questions. Split the file.',
+        'Tối đa 1000 câu mỗi bộ. Hãy tách file.',
+      ),
+    });
   return { questions, errors };
 }
 export const solution = (q: Question) =>

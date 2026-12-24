@@ -1,16 +1,10 @@
-'use client';
-import { useEffect, useState } from 'react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  RotateCcw,
-  Star,
-  Keyboard,
-  CheckCircle2,
-  Shuffle,
-} from 'lucide-react';
-import { Progress } from '@/components/ui/progress';
-import { Pick, Speak, Toggle } from '@/components/controls';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react';
+import { ArrowLeft, ArrowRight, Shuffle } from 'lucide-react';
+import { useApp } from '@/components/app-context';
+import { Mark, Pick, Speak, StarButton, Toggle } from '@/components/controls';
+import { inWords, ratingNames } from '@/components/landing';
+import { count, tr } from '@/lib/i18n';
 import {
   emptyReview,
   reviewKey,
@@ -18,30 +12,31 @@ import {
   shuffle,
   solution,
   type Deck,
-  type StudyData,
 } from '@/lib/learning';
+import { go, href } from '@/lib/router';
+import { hardWords, reviewQueue, type Item } from '@/lib/stats';
+
+type Filter = 'all' | 'due' | 'starred';
+/** Cards from one deck, or (without a deck) today's words from every deck. */
+/** Lets the card shrink its text so the longest word stays in one piece. */
+const longest = (text: string) =>
+  ({
+    '--len': Math.max(...text.split(/\s+/).map((w) => w.length), 1),
+  }) as CSSProperties;
 export function Flashcards({
   deck,
-  data,
-  update,
-  onBack,
+  hard = false,
 }: {
-  deck: Deck;
-  data: StudyData;
-  update: (fn: (d: StudyData) => StudyData) => boolean;
-  onBack: () => void;
+  deck?: Deck;
+  hard?: boolean;
 }) {
-  const [filter, setFilter] = useState('all');
-  const [reverse, setReverse] = useState(false);
-  const [queue, setQueue] = useState(deck.questions.map((q) => q.id));
-  const [index, setIndex] = useState(0);
-  const [flipped, setFlipped] = useState(false);
-  const q = deck.questions.find((q) => q.id === queue[index]);
-  const review = q
-    ? (data.reviews[reviewKey(deck.id, q.id)] ?? emptyReview())
-    : emptyReview();
-  function rebuild(value: string, random = false) {
-    const ids = deck.questions
+  const { data, update } = useApp();
+  const pick = (value: Filter): Item[] => {
+    if (!deck)
+      return hard
+        ? hardWords(data).slice(0, 20)
+        : reviewQueue(data, Date.now());
+    return deck.questions
       .filter((q) => {
         const r = data.reviews[reviewKey(deck.id, q.id)];
         return (
@@ -49,42 +44,57 @@ export function Flashcards({
           (value === 'starred' ? r?.starred : !r || r.due <= Date.now())
         );
       })
-      .map((q) => q.id);
-    setQueue(random ? shuffle(ids) : ids);
+      .map((question) => ({ deck, question }));
+  };
+  const [filter, setFilter] = useState<Filter>('all');
+  const [reverse, setReverse] = useState(false);
+  const [queue, setQueue] = useState<Item[]>(() => pick('all'));
+  const [index, setIndex] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  const [way, setWay] = useState(1);
+  const dragged = useRef(false);
+  const still = useReducedMotionConfig();
+  const item = queue[index];
+  const q = item?.question;
+  const review = item
+    ? (data.reviews[reviewKey(item.deck.id, item.question.id)] ?? emptyReview())
+    : emptyReview();
+  function rebuild(value: Filter, random = false) {
+    const items = pick(value);
+    setQueue(random ? shuffle(items) : items);
     setIndex(0);
     setFlipped(false);
     setFilter(value);
   }
-  function move(delta: number) {
+  function move(delta: number, direction = delta) {
+    setWay(direction);
     setIndex((i) => Math.max(0, Math.min(queue.length, i + delta)));
     setFlipped(false);
   }
   function rate(rating: 0 | 1 | 2 | 3) {
-    if (!q || !flipped) return;
+    if (!item || !flipped) return;
+    const key = reviewKey(item.deck.id, item.question.id);
     if (
       update((d) => ({
         ...d,
         reviews: {
           ...d.reviews,
-          [reviewKey(deck.id, q.id)]: schedule(
-            d.reviews[reviewKey(deck.id, q.id)] ?? emptyReview(),
-            rating,
-            Date.now(),
-          ),
+          [key]: schedule(d.reviews[key] ?? emptyReview(), rating, Date.now()),
         },
       }))
     )
-      move(1);
+      move(1, rating === 0 ? -1 : 1);
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
       if (
-        (e.target as HTMLElement).closest(
-          'input,textarea,button,[role="combobox"],[role="switch"],[role="dialog"]',
+        el.closest(
+          'input,textarea,[role="combobox"],[role="switch"],[role="dialog"],[role="listbox"]',
         )
       )
         return;
-      if (e.code === 'Space') {
+      if (e.code === 'Space' && !el.closest('button,a')) {
         e.preventDefault();
         setFlipped((v) => !v);
       }
@@ -96,197 +106,308 @@ export function Flashcards({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
+  const title = deck
+    ? tr('Flashcards', 'Flashcard')
+    : hard
+      ? tr('Words you missed', 'Từ hay sai')
+      : tr('Today’s words', 'Từ hôm nay');
   return (
-    <div className="study-page">
-      <button className="text-button back-button" onClick={onBack}>
-        <ArrowLeft size={17} /> {deck.title}
-      </button>
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">GHI NHỚ TỪNG CHÚT MỘT</p>
-          <h1>Flashcard</h1>
-        </div>
-        <div className="inline-controls">
-          <Pick
-            label="Lọc thẻ"
-            value={filter}
-            onChange={(v) => rebuild(v)}
-            options={[
-              { value: 'all', label: 'Tất cả thẻ' },
-              { value: 'due', label: 'Đến hạn ôn' },
-              { value: 'starred', label: 'Đã đánh dấu' },
-            ]}
-          />
-          <button
-            className="icon-button"
-            aria-label="Trộn thẻ"
-            onClick={() => rebuild(filter, true)}
-          >
-            <Shuffle size={19} />
-          </button>
-        </div>
-      </div>
-      <div className="flash-layout">
-        <div>
-          <div className="row-between progress-label">
-            <span>
-              {Math.min(index + 1, queue.length)} / {queue.length} thẻ
-            </span>
-            <span>{index} thẻ đã đi qua</span>
+    <div className="study">
+      <a
+        className="back"
+        href={href(deck ? { name: 'deck', id: deck.id } : { name: 'library' })}
+      >
+        <ArrowLeft size={18} />
+        {deck ? deck.title : tr('Library', 'Thư viện')}
+      </a>
+      <div className="study-head">
+        <h1 tabIndex={-1}>{title}</h1>
+        {deck && (
+          <div className="inline">
+            <Pick
+              label={tr('Which cards', 'Lọc thẻ')}
+              value={filter}
+              onChange={(v) => rebuild(v as Filter)}
+              options={[
+                { value: 'all', label: tr('All cards', 'Tất cả thẻ') },
+                { value: 'due', label: tr('Due now', 'Đến hạn ôn') },
+                { value: 'starred', label: tr('Bookmarked', 'Đã đánh dấu') },
+              ]}
+            />
+            <button
+              className="icon-button"
+              aria-label={tr('Shuffle cards', 'Trộn thẻ')}
+              title={tr('Shuffle cards', 'Trộn thẻ')}
+              onClick={() => rebuild(filter, true)}
+            >
+              <Shuffle size={19} />
+            </button>
           </div>
-          <Progress
-            value={queue.length ? (index / queue.length) * 100 : 0}
-            aria-label="Tiến độ lật thẻ"
-          />
-          {q ? (
-            <>
-              <div className={'flash-card ' + (flipped ? 'is-flipped' : '')}>
-                <div className="flash-top">
-                  <span>{flipped ? 'MẶT SAU' : 'MẶT TRƯỚC'}</span>
-                  <div className="inline-controls">
-                    <Speak text={q.prompt} />
-                    <button
-                      className={
-                        'icon-button ' + (review.starred ? 'starred' : '')
-                      }
-                      aria-label="Đánh dấu thẻ"
-                      aria-pressed={review.starred}
-                      onClick={() =>
-                        update((d) => ({
-                          ...d,
-                          reviews: {
-                            ...d.reviews,
-                            [reviewKey(deck.id, q.id)]: {
-                              ...review,
-                              starred: !review.starred,
-                            },
-                          },
-                        }))
-                      }
-                    >
-                      <Star
-                        size={20}
-                        fill={review.starred ? 'currentColor' : 'none'}
-                      />
-                    </button>
-                  </div>
-                </div>
-                <button
-                  className="flash-flip"
-                  onClick={() => setFlipped((v) => !v)}
-                  aria-label={
-                    flipped ? 'Lật về mặt trước' : 'Lật để xem đáp án'
-                  }
-                >
-                  <span className="flash-word">
-                    {flipped !== reverse ? solution(q) : q.prompt}
-                  </span>
-                  {flipped && q.explanation && (
-                    <span className="flash-example">{q.explanation}</span>
-                  )}
-                  <span className="flip-hint">
-                    <RotateCcw size={14} />
-                    {flipped ? 'Chạm để trở về câu hỏi' : 'Chạm để lật thẻ'}
-                  </span>
-                </button>
-              </div>
-              <div className="flash-nav">
-                <button
-                  className="icon-button"
-                  disabled={index === 0}
-                  aria-label="Thẻ trước"
-                  onClick={() => move(-1)}
-                >
-                  <ArrowLeft size={20} />
-                </button>
-                <span>
-                  <Keyboard size={15} /> Space để lật · ← → chuyển thẻ
-                </span>
-                <button
-                  className="icon-button"
-                  aria-label="Thẻ tiếp theo"
-                  onClick={() => move(1)}
-                >
-                  <ArrowRight size={20} />
-                </button>
-              </div>
-              <p className="center muted small">
-                Bạn nhớ từ này đến đâu? Lật thẻ rồi chọn để lên lịch ôn.
-              </p>
-              <div className="rating-grid">
-                {(['Chưa nhớ', 'Khó', 'Đã nhớ', 'Rất dễ'] as const).map(
-                  (label, i) => {
-                    const next = schedule(review, i as 0 | 1 | 2 | 3, 0);
-                    const minutes = Math.round(next.interval * 1440);
-                    return (
-                      <button
-                        key={label}
-                        className={'rating rating-' + i}
-                        disabled={!flipped}
-                        onClick={() => rate(i as 0 | 1 | 2 | 3)}
-                      >
-                        <b>{label}</b>
-                        <span>
-                          {minutes < 60
-                            ? minutes + ' phút'
-                            : minutes < 1440
-                              ? Math.round(minutes / 60) + ' giờ'
-                              : Math.round(next.interval) + ' ngày'}
-                        </span>
-                      </button>
-                    );
+        )}
+      </div>
+      <Pips
+        done={index}
+        total={queue.length}
+        label={tr('Cards seen', 'Số thẻ đã xem')}
+      />
+      {q && item ? (
+        <>
+          <div className="flash-stage">
+            <span className="flash-under two" />
+            <span className="flash-under one" />
+            <AnimatePresence initial={false} custom={way} mode="popLayout">
+              <motion.div
+                key={index + item.deck.id + q.id}
+                className="flash-throw"
+                custom={way}
+                variants={{
+                  enter: { scale: 0.94, y: 14, opacity: 0, zIndex: 0 },
+                  rest: {
+                    scale: 1,
+                    y: 0,
+                    x: 0,
+                    opacity: 1,
+                    rotate: 0,
+                    zIndex: 0,
                   },
-                )}
-              </div>
-            </>
-          ) : (
-            <div className="completion panel">
-              <CheckCircle2 size={48} />
-              <h2>
-                {queue.length
-                  ? 'Bạn đã đi hết lượt thẻ này!'
-                  : 'Chưa có thẻ trong nhóm này'}
-              </h2>
-              <p className="muted">
-                Thẻ đã đánh giá sẽ xuất hiện trong “Đến hạn ôn” theo lịch.
-              </p>
-              <button
-                className="button primary"
-                onClick={() => rebuild(filter)}
+                  // With reduced motion a move is not animated, so the card
+                  // would jump aside and fade there. Fade it where it is.
+                  leave: (w: number) => ({
+                    x: still ? 0 : w * 620,
+                    rotate: still ? 0 : w * 16,
+                    opacity: 0,
+                    // It leaves on top and stays solid until it is clear of the
+                    // next card, so two words are never mixed.
+                    zIndex: 1,
+                    transition: {
+                      duration: 0.32,
+                      ease: [0.5, 0, 0.8, 0.4],
+                      opacity: still
+                        ? { duration: 0.1 }
+                        : { delay: 0.22, duration: 0.1 },
+                    },
+                  }),
+                }}
+                initial="enter"
+                animate="rest"
+                exit="leave"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                drag="x"
+                dragSnapToOrigin
+                dragElastic={0.7}
+                dragConstraints={{ left: 0, right: 0 }}
+                whileDrag={{ cursor: 'grabbing' }}
+                onDragStart={() => {
+                  dragged.current = true;
+                }}
+                onDragEnd={(_, info) => {
+                  setTimeout(() => (dragged.current = false), 0);
+                  if (Math.abs(info.offset.x) < 110) return;
+                  const right = info.offset.x > 0;
+                  if (flipped) rate(right ? 2 : 0);
+                  else if (right) move(1);
+                  else move(1, -1);
+                }}
               >
-                Kiểm tra thẻ cần ôn
-              </button>
-              <button className="button" onClick={() => rebuild('all')}>
-                Xem lại tất cả
-              </button>
-            </div>
-          )}
-        </div>
-        <aside className="panel study-aside">
-          <span className="mode-symbol blue">
-            <RotateCcw size={23} />
-          </span>
-          <h3>Học để nhớ lâu</h3>
-          <p className="muted">
-            Thẻ khó sẽ quay lại sớm. Thẻ đã nhớ được giãn thời gian ôn.
-          </p>
-          <Toggle
-            label="Hiện nghĩa trước"
-            checked={reverse}
-            onChange={(v) => {
-              setReverse(v);
-              setFlipped(false);
-            }}
-          />
-          <div className="aside-tip">
-            Đánh dấu <Star size={13} /> những từ muốn dành thêm thời gian.
+                <button
+                  className="flash-card"
+                  aria-label={
+                    flipped
+                      ? tr('Turn back to the front', 'Lật về mặt trước')
+                      : tr(
+                          'Turn the card to see the answer',
+                          'Lật để xem đáp án',
+                        )
+                  }
+                  onClick={() => {
+                    if (!dragged.current) setFlipped((v) => !v);
+                  }}
+                >
+                  <motion.span
+                    className="flash-turn"
+                    initial={false}
+                    animate={{ rotateY: flipped ? 180 : 0 }}
+                    transition={{ type: 'spring', stiffness: 240, damping: 26 }}
+                  >
+                    <span className="flash-face front" aria-hidden={flipped}>
+                      <Mark size={34} />
+                      <span
+                        className={
+                          'flash-word ' + (reverse ? 'as-meaning' : '')
+                        }
+                        style={longest(reverse ? solution(q) : q.prompt)}
+                      >
+                        {reverse ? solution(q) : q.prompt}
+                      </span>
+                      <span className="pack-bar" />
+                    </span>
+                    <span
+                      className="flash-face back-face"
+                      aria-hidden={!flipped}
+                    >
+                      <Mark size={34} />
+                      <span
+                        className={
+                          'flash-word ' + (reverse ? '' : 'as-meaning')
+                        }
+                        style={longest(reverse ? q.prompt : solution(q))}
+                      >
+                        {reverse ? q.prompt : solution(q)}
+                      </span>
+                      {q.explanation && (
+                        <span className="flash-example">{q.explanation}</span>
+                      )}
+                      <span className="pack-bar" />
+                    </span>
+                  </motion.span>
+                </button>
+              </motion.div>
+            </AnimatePresence>
           </div>
-          <p className="small muted">
-            Lịch ôn chỉ lưu trên thiết bị này. Mở app và chọn “Đến hạn ôn” mỗi
-            ngày.
+          <div className="flash-tools">
+            <button
+              className="icon-button"
+              disabled={index === 0}
+              aria-label={tr('Previous card', 'Thẻ trước')}
+              onClick={() => move(-1)}
+            >
+              <ArrowLeft size={20} />
+            </button>
+            <Speak text={q.prompt} />
+            <StarButton deckId={item.deck.id} id={q.id} word={q.prompt} />
+            <button
+              className="icon-button"
+              aria-label={tr('Next card', 'Thẻ tiếp theo')}
+              onClick={() => move(1)}
+            >
+              <ArrowRight size={20} />
+            </button>
+          </div>
+          <div className="rate-zone">
+            {flipped ? (
+              <div className="rate-row">
+                {ratingNames().map((label, i) => (
+                  <button
+                    key={label}
+                    className={'rating rating-' + i}
+                    onClick={() => rate(i as 0 | 1 | 2 | 3)}
+                  >
+                    <b>{label}</b>
+                    <span>
+                      {inWords(
+                        schedule(review, i as 0 | 1 | 2 | 3, 0).interval,
+                      )}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <button
+                className="button primary big wide"
+                onClick={() => setFlipped(true)}
+              >
+                {tr('Show the answer', 'Xem đáp án')}
+              </button>
+            )}
+          </div>
+          <div className="study-foot">
+            <p className="hint keys">
+              {tr(
+                'Space turns the card, arrow keys move, 1 to 4 rate it.',
+                'Space để lật, phím mũi tên để chuyển thẻ, 1 đến 4 để đánh giá.',
+              )}
+            </p>
+            <Toggle
+              label={tr('Show the meaning first', 'Hiện nghĩa trước')}
+              checked={reverse}
+              onChange={(v) => {
+                setReverse(v);
+                setFlipped(false);
+              }}
+            />
+          </div>
+        </>
+      ) : (
+        <div className="finish">
+          <span className="finish-star">
+            <Mark size={72} />
+          </span>
+          <h2>
+            {queue.length
+              ? tr(
+                  `${count(queue.length, 'card', 'cards', 'thẻ')} done`,
+                  `Xong ${queue.length} thẻ`,
+                )
+              : deck
+                ? tr('No cards in this group', 'Chưa có thẻ trong nhóm này')
+                : tr('Nothing to review right now', 'Hiện chưa có từ cần ôn')}
+          </h2>
+          <p>
+            {tr(
+              'The cards you rated will come back when they are due.',
+              'Các thẻ bạn đã đánh giá sẽ quay lại khi đến hạn.',
+            )}
           </p>
-        </aside>
+          <div className="button-row center">
+            {deck ? (
+              <button className="button" onClick={() => rebuild('all')}>
+                {tr('Go through all cards', 'Xem lại tất cả')}
+              </button>
+            ) : (
+              !hard &&
+              queue.length > 0 && (
+                <button className="button" onClick={() => rebuild('all')}>
+                  {tr('Check for more words', 'Tìm thêm từ cần ôn')}
+                </button>
+              )
+            )}
+            <button
+              className="button primary"
+              onClick={() =>
+                go(deck ? { name: 'deck', id: deck.id } : { name: 'progress' })
+              }
+            >
+              {deck
+                ? tr('Back to the deck', 'Về bộ từ')
+                : tr('See my nest', 'Xem tổ của tôi')}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+/** Progress as a row of small cards; a plain bar once there are too many. */
+export function Pips({
+  done,
+  total,
+  label,
+}: {
+  done: number;
+  total: number;
+  label: string;
+}) {
+  const value = Math.min(done, total);
+  return (
+    <div className="pips-row">
+      <progress
+        className="sr-only"
+        aria-label={label}
+        max={total}
+        value={value}
+      />
+      <div className={'pips ' + (total > 30 ? 'dense' : '')} aria-hidden="true">
+        {total > 30 ? (
+          <i style={{ width: (value / total) * 100 + '%' }} />
+        ) : (
+          Array.from({ length: total }, (_, i) => (
+            <i key={i} className={i < value ? 'on' : ''} />
+          ))
+        )}
       </div>
+      <span>
+        {value} / {total}
+      </span>
     </div>
   );
 }

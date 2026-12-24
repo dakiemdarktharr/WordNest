@@ -1,8 +1,20 @@
-import { featureJourney } from './feature-journey.mjs';
+import {
+  chooseWay,
+  featureJourney,
+  importButton,
+  startButton,
+} from './feature-journey.mjs';
 import { _electron as electron, chromium, expect } from '@playwright/test';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 const desktop = process.argv.includes('--desktop');
+const site = (process.env.WORDNEST_WEB_URL || 'http://127.0.0.1:4173').replace(
+  /\/+$/,
+  '',
+);
+// The website starts on a front page; the study library has its own address.
+// The desktop app opens in the library by itself.
+const library = site + '/#/library';
 const output = path.resolve(
   process.env.WORDNEST_EVIDENCE_DIR ||
     `outputs/journey-${desktop ? 'desktop' : 'web'}`,
@@ -62,24 +74,17 @@ try {
       deviceScaleFactor: 1,
     });
     page = await context.newPage();
-    await page.goto(process.env.WORDNEST_WEB_URL || 'http://127.0.0.1:4173');
+    await page.goto(library);
   }
   page.setDefaultTimeout(15000);
   page.on('pageerror', (e) => errors.push(e.message));
-  await expect(
-    page.getByRole('button', { name: 'Nhập file TXT', exact: true }),
-  ).toBeVisible();
+  await expect(importButton(page)).toBeVisible();
   const readyMs = performance.now() - started;
   await check('explicit offline behavior', async () => {
     if (!desktop) {
       await context.setOffline(true);
-      await expect(
-        page.getByText('WordNest Web · Đang mất mạng', { exact: true }),
-      ).toBeVisible();
+      await expect(page.locator('output.offline')).toBeVisible();
     } else {
-      await expect(
-        page.getByText('WordNest Desktop · Học ngoại tuyến', { exact: true }),
-      ).toBeVisible();
       expect(
         await page.evaluate(async () => {
           try {
@@ -92,10 +97,12 @@ try {
       ).toBe(true);
     }
   });
-  await page
-    .getByRole('button', { name: 'Nhập file TXT', exact: true })
-    .click();
+  await importButton(page).click();
   const dialog = page.getByRole('dialog');
+  const create = dialog.getByRole('button', {
+    name: 'Create deck',
+    exact: true,
+  });
   const input = dialog.locator('input[type=file]');
   await check('invalid UTF-8 is rejected visibly', async () => {
     await input.setInputFiles({
@@ -104,9 +111,7 @@ try {
       buffer: Buffer.from([0xc3, 0x28]),
     });
     await expect(dialog.getByRole('alert')).toContainText('UTF-8');
-    await expect(
-      dialog.getByRole('button', { name: 'Tạo bộ học' }),
-    ).toBeDisabled();
+    await expect(create).toBeDisabled();
   });
   await check('malformed TXT cannot be committed', async () => {
     await input.setInputFiles({
@@ -114,68 +119,67 @@ try {
       mimeType: 'text/plain',
       buffer: Buffer.from('1. word [1] A [2] B'),
     });
-    await expect(dialog.getByRole('alert')).toContainText('thiếu dấu *');
-    await expect(
-      dialog.getByRole('button', { name: 'Tạo bộ học' }),
-    ).toBeDisabled();
+    await expect(dialog.getByRole('alert')).toContainText(
+      'no * on its right answer',
+    );
+    await expect(create).toBeDisabled();
   });
   await input.setInputFiles({
     name: 'WordNest demo.txt',
     mimeType: 'text/plain',
     buffer: fixture,
   });
-  await expect(
-    dialog.getByText('Nhận diện 4 câu', { exact: false }),
-  ).toBeVisible();
+  await expect(dialog.locator('.import-preview .success-line')).toContainText(
+    '4 words are ready',
+  );
   await snapshot('01-import');
-  await dialog.getByRole('button', { name: 'Tạo bộ học' }).click();
+  await create.click();
   await check('imports four vocabulary pairs', async () =>
     expect((await stored()).decks[0].questions).toHaveLength(4),
   );
-  await page.getByRole('button', { name: /Flashcard/ }).click();
-  await page.getByRole('button', { name: 'Lật để xem đáp án' }).click();
-  await expect(page.locator('.flash-word')).toHaveText('kiên cường');
+  await chooseWay(page, 'Flashcards');
+  await startButton(page).click();
+  await page.locator('.flash-card').click();
+  await expect(page.locator('.back-face')).toHaveAttribute(
+    'aria-hidden',
+    'false',
+  );
+  await expect(page.locator('.back-face .flash-word')).toHaveText('kiên cường');
   await snapshot('02-flashcard');
-  await page.getByRole('button', { name: /Đã nhớ/ }).click();
+  // "Good" is the rating that used to be "remembered": one day for a new card.
+  await page.getByRole('button', { name: /^Good/ }).click();
   const flash = await stored();
   const deckId = flash.decks[0].id;
   await check('flashcard schedules first review in one day', async () =>
     expect(flash.reviews[deckId + ':q1'].interval).toBe(1),
   );
-  await page
-    .getByRole('button', { name: 'WordNest demo', exact: true })
-    .click();
-  await page.getByText('Tùy chọn lượt học', { exact: true }).click();
-  await page.getByRole('switch', { name: 'Trộn thứ tự câu hỏi' }).uncheck();
-  await page.getByRole('button', { name: 'Bắt đầu luyện tập' }).click();
+  await page.locator('a.back').click();
+  await chooseWay(page, 'Quiz');
+  await page.getByRole('switch', { name: 'Shuffle', exact: true }).uncheck();
+  await startButton(page).click();
   const answers = ['kiên cường', 'kiên cường', 'chu đáo', 'nhất quán', 'tò mò'];
+  const finish = page.getByRole('button', { name: 'See results', exact: true });
   for (let i = 0; i < answers.length; i++) {
     await page
-      .locator('.answer-option button')
+      .locator('.answers button.answer')
       .filter({ has: page.getByText(answers[i], { exact: true }) })
       .click();
     if (i === 1) {
-      await expect(page.locator('.quiz-prompt')).toHaveText('curious');
-      await expect(
-        page.getByRole('button', { name: 'Hoàn thành lượt học', exact: true }),
-      ).not.toBeVisible();
+      await expect(page.locator('h2.prompt')).toHaveText('curious');
+      await expect(finish).not.toBeVisible();
     }
-    if (i === 4)
-      await expect(page.locator('.quiz-prompt')).toHaveText('curious');
+    if (i === 4) await expect(page.locator('h2.prompt')).toHaveText('curious');
     if (i === 0) await snapshot('03-quiz');
-    await page
-      .getByRole('button', {
-        name: i === 4 ? 'Hoàn thành lượt học' : 'Câu tiếp theo',
-        exact: true,
-      })
-      .click();
+    await (
+      i === 4
+        ? finish
+        : page.getByRole('button', { name: 'Next question', exact: true })
+    ).click();
   }
-  await expect(
-    page.getByText('3 / 4 câu đúng', { exact: false }),
-  ).toBeVisible();
-  await expect(
-    page.getByText('Lịch ôn đã cập nhật:', { exact: false }),
-  ).toBeVisible();
+  await expect(page.locator('.result-score')).toHaveText('3/4');
+  await expect(page.locator('.result')).toContainText(
+    'Your review dates are updated',
+  );
   await snapshot('04-results');
   const completed = await stored();
   const session = completed.sessions[0];
@@ -195,16 +199,22 @@ try {
       expect(completed.reviews[deckId + ':q2'].wrong).toBe(1);
     },
   );
-  if (!desktop) await context.setOffline(false);
+  if (!desktop) {
+    await context.setOffline(false);
+    await expect(page.locator('output.offline')).not.toBeVisible();
+  }
+  const resultAddress = page.url();
+  expect(resultAddress).toContain('#/session/' + session.id);
   await page.reload();
-  await expect(
-    page.getByRole('button', { name: 'Nhập file TXT', exact: true }),
-  ).toBeVisible();
+  await expect(page).toHaveURL(resultAddress);
+  await expect(page.locator('.result-score')).toHaveText('3/4');
   await check(
     'reload preserves completed quiz and review dates exactly',
     async () => expect(await stored()).toEqual(completed),
   );
-  await page.getByRole('tab', { name: /Tiến độ/ }).click();
+  await page.getByRole('link', { name: 'My nest', exact: true }).click();
+  await expect(page).toHaveURL(/#\/progress$/);
+  await expect(page.locator('h1')).toBeVisible();
   await snapshot('05-progress');
   if (desktop && process.platform === 'darwin') {
     await check('Mac native menu and renderer isolation', async () => {
@@ -242,7 +252,7 @@ try {
         );
       }, backupPath);
       await page
-        .getByRole('button', { name: 'Xuất sao lưu', exact: true })
+        .getByRole('button', { name: 'Save a backup', exact: true })
         .click();
       await expect
         .poll(async () => {
@@ -298,9 +308,9 @@ try {
         const reopened = app.waitForEvent('window');
         await app.evaluate(({ app }) => app.emit('activate'));
         page = await reopened;
-        await expect(
-          page.getByRole('button', { name: 'Nhập file TXT', exact: true }),
-        ).toBeVisible();
+        page.setDefaultTimeout(15000);
+        page.on('pageerror', (e) => errors.push(e.message));
+        await expect(importButton(page)).toBeVisible();
         expect(await stored()).toEqual(completed);
       },
     );
@@ -316,9 +326,9 @@ try {
           env: desktopEnv,
         });
         page = await app.firstWindow();
-        await expect(
-          page.getByRole('button', { name: 'Nhập file TXT', exact: true }),
-        ).toBeVisible();
+        page.setDefaultTimeout(15000);
+        page.on('pageerror', (e) => errors.push(e.message));
+        await expect(importButton(page)).toBeVisible();
         expect(await stored()).toEqual(completed);
       },
     );
@@ -341,12 +351,14 @@ try {
           env: desktopEnv,
         });
         page = await app.firstWindow();
+        page.setDefaultTimeout(15000);
+        page.on('pageerror', (e) => errors.push(e.message));
         await expect(
-          page.getByRole('button', { name: 'Tạo bộ từ', exact: true }),
+          page.getByRole('button', { name: 'Type words', exact: true }),
         ).toBeVisible();
         expect(await stored()).toEqual(saved);
         await expect(
-          page.getByRole('button', { name: 'Chuyển sang giao diện tối' }),
+          page.getByRole('button', { name: 'Switch to dark colours' }),
         ).toBeVisible();
       },
     );
@@ -357,17 +369,14 @@ try {
       localStorage.setItem('wordnest:v1', '{broken'),
     );
     const brokenPage = await corrupted.newPage();
-    await brokenPage.goto(
-      process.env.WORDNEST_WEB_URL || 'http://127.0.0.1:4173',
-    );
+    await brokenPage.goto(library);
     await check(
       'corrupt storage shows recovery guidance and preserves original bytes',
       async () => {
-        await expect(
-          brokenPage.getByText('Không đọc được dữ liệu đã lưu.', {
-            exact: false,
-          }),
-        ).toBeVisible();
+        const alert = brokenPage.getByRole('alert');
+        await expect(alert).toContainText('Your saved data could not be read.');
+        for (const name of ['Download saved data', 'Restore a backup'])
+          await expect(alert.getByRole('button', { name })).toBeVisible();
         expect(
           await brokenPage.evaluate(() => localStorage.getItem('wordnest:v1')),
         ).toBe('{broken');
@@ -381,58 +390,60 @@ try {
       };
     });
     const deniedPage = await denied.newPage();
-    await deniedPage.goto(
-      process.env.WORDNEST_WEB_URL || 'http://127.0.0.1:4173',
-    );
-    await deniedPage
-      .getByRole('button', { name: 'Nhập file TXT', exact: true })
-      .click();
+    await deniedPage.goto(library);
+    await importButton(deniedPage).click();
     const importDialog = deniedPage.getByRole('dialog');
     await importDialog.locator('input[type=file]').setInputFiles({
       name: 'WordNest demo.txt',
       mimeType: 'text/plain',
       buffer: fixture,
     });
-    await importDialog.getByRole('button', { name: 'Tạo bộ học' }).click();
+    await importDialog
+      .getByRole('button', { name: 'Create deck', exact: true })
+      .click();
     await check('failed writes do not report a successful import', async () => {
       await expect(importDialog).toBeVisible();
-      await expect(
-        deniedPage.getByText('Chưa lưu thay đổi.', { exact: false }),
-      ).toBeAttached();
+      // By class: the open dialog hides the page behind it from role queries.
+      await expect(deniedPage.locator('.alert')).toContainText(
+        'That change was not saved.',
+      );
       expect(
         await deniedPage.evaluate(() => localStorage.getItem('wordnest:v1')),
       ).toBeNull();
     });
     await deniedPage.keyboard.press('Escape');
-    await check(
-      'theme write failure is visible without blocking study',
-      async () => {
-        await deniedPage.locator('.theme-control button').click();
-        await expect(
-          deniedPage.locator('.theme-control [role=alert]'),
-        ).toContainText('không lưu được tùy chọn');
-        expect(
-          await deniedPage.evaluate(() =>
-            localStorage.getItem('wordnest:theme'),
-          ),
-        ).toBeNull();
-      },
-    );
+    await expect(importDialog).toBeHidden();
+    await check('theme write failure does not block study', async () => {
+      const colour = () =>
+        deniedPage
+          .locator('body')
+          .evaluate((el) => getComputedStyle(el).backgroundColor);
+      const before = await colour();
+      await deniedPage
+        .getByRole('button', { name: /^Switch to \w+ colours$/ })
+        .click();
+      await expect.poll(colour).not.toBe(before);
+      expect(
+        await deniedPage.evaluate(() => localStorage.getItem('wordnest:theme')),
+      ).toBeNull();
+    });
     await check(
       'failed manual deck save keeps form contents and does not add a deck',
       async () => {
         await deniedPage
-          .getByRole('button', { name: 'Tạo bộ từ', exact: true })
+          .getByRole('button', { name: 'Type in some words', exact: true })
           .click();
         const editor = deniedPage.getByRole('dialog');
-        await editor.getByLabel('Tên bộ từ', { exact: true }).fill('Unsaved');
-        await editor.getByLabel('Từ 1', { exact: true }).fill('apple');
-        await editor.getByLabel('Nghĩa 1', { exact: true }).fill('quả táo');
-        await editor.getByRole('button', { name: 'Lưu bộ từ' }).click();
+        await editor.getByLabel('Deck name', { exact: true }).fill('Unsaved');
+        await editor.getByLabel('Word 1', { exact: true }).fill('apple');
+        await editor.getByLabel('Meaning 1', { exact: true }).fill('quả táo');
+        await editor
+          .getByRole('button', { name: 'Create deck', exact: true })
+          .click();
         await expect(editor.getByRole('alert')).toContainText(
-          'Chưa lưu được bộ từ',
+          'The deck was not saved.',
         );
-        await expect(editor.getByLabel('Từ 1', { exact: true })).toHaveValue(
+        await expect(editor.getByLabel('Word 1', { exact: true })).toHaveValue(
           'apple',
         );
         expect(

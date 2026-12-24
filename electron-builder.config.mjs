@@ -4,7 +4,7 @@ const macEntitlements = fileURLToPath(
 );
 /** @type {import('electron-builder').Configuration} */
 const config = {
-  electronVersion: '44.3.0',
+  electronVersion: '44.13.3',
   appId: 'vn.wordnest.desktop',
   productName: 'WordNest',
   directories: {

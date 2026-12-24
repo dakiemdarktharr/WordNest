@@ -91,7 +91,9 @@ for (const format of ['dmg', 'zip']) {
   // Launch the final distributed bundle, after copying it to a path containing spaces.
   // This does not simulate the user approving an unnotarized app in Gatekeeper.
   run(process.execPath, ['scripts/journey-check.mjs', '--desktop'], {
-    timeout: 240000,
+    // The journey clicks through a hidden window, where frames can be seconds
+    // apart: a full run takes about four minutes on Windows.
+    timeout: 600000,
     stdio: 'inherit',
     env: {
       ...process.env,

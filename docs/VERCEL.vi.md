@@ -54,7 +54,8 @@ Kịch bản mặc định dùng Microsoft Edge. Máy không có Edge có thể 
 - Dữ liệu của bản web, bản desktop, domain tùy chỉnh và các URL preview là các vùng lưu riêng. Dùng **Xuất sao lưu / Nhập sao lưu** để chuyển thư viện. Xóa dữ liệu website có thể xóa tiến độ; nên giữ bản sao lưu.
 - Bản web cần mạng để mở hoặc tải lại. Sau khi trang tải xong, có thể học khi mất mạng nhưng không bảo đảm tải lại ngoại tuyến. Bản desktop vẫn có thể khởi động khi không có mạng.
 - Phát âm trên web dùng giọng của trình duyệt/hệ điều hành, tùy thiết bị. Vercel không chạy Electron hay cung cấp giọng Windows/macOS native của bản desktop.
-- App hiện dùng URL gốc `/`; các màn hình học được chuyển trong app, chưa có link riêng cho mỗi bộ từ. Không cấu hình rewrite mọi URL để tránh che lỗi file tài nguyên không tồn tại.
+- Mỗi màn hình và mỗi bộ từ có địa chỉ riêng sau dấu `#`, ví dụ `/#/library`, nên nút quay lại và tải lại trang hoạt động bình thường. Địa chỉ bộ từ chỉ mở được trên trình duyệt đang lưu bộ từ đó. Không cần rewrite trên Vercel.
+- `vercel.json` đặt các header bảo mật (xem [SECURITY.md](SECURITY.md)).
 - Vercel phục vụ website; bộ cài `.exe`/`.dmg` tiếp tục được tải qua GitHub Releases.
 
 Tham khảo: [Vite trên Vercel](https://vercel.com/docs/frameworks/frontend/vite), [cấu hình vercel.json](https://vercel.com/docs/project-configuration/vercel-json), [Vercel CLI deploy](https://vercel.com/docs/cli/deploy).

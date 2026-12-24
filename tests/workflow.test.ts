@@ -38,7 +38,7 @@ function fixture(mode: 'practice' | 'test' | 'write' = 'test'): StudyData {
 void test('TXT limit counts UTF-8 bytes, not characters', () => {
   const text = 'term :: ' + 'ế'.repeat(340000);
   assert.ok(text.length < 1_000_000);
-  assert.match(parseTxt(text).errors[0].message, /quá lớn/);
+  assert.match(parseTxt(text).errors[0].message, /too large/);
 });
 void test('accepts exactly 1000 vocabulary pairs and rejects 1001', () => {
   const raw = Array.from(

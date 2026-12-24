@@ -1,20 +1,17 @@
-'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, CheckCircle2, RotateCcw, Timer } from 'lucide-react';
+import { motion } from 'motion/react';
+import { ArrowLeft, Timer } from 'lucide-react';
+import { Mark } from '@/components/controls';
+import { count, tr } from '@/lib/i18n';
 import { shuffle, solution, normalize, type Deck } from '@/lib/learning';
-export function MatchGame({
-  deck,
-  onBack,
-}: {
-  deck: Deck;
-  onBack: () => void;
-}) {
+import { href } from '@/lib/router';
+export function MatchGame({ deck }: { deck: Deck }) {
   const eligible = useMemo(() => {
     const prompts = new Set<string>();
     const answers = new Set<string>();
     return deck.questions.filter((q) => {
-      const p = normalize(q.prompt),
-        a = normalize(solution(q));
+      const p = normalize(q.prompt);
+      const a = normalize(solution(q));
       if (
         q.choices.filter((c) => c.correct).length !== 1 ||
         prompts.has(p) ||
@@ -32,6 +29,9 @@ export function MatchGame({
   const [rightPick, setRightPick] = useState<string | null>(null);
   const [matched, setMatched] = useState<string[]>([]);
   const [mistakes, setMistakes] = useState(0);
+  const [miss, setMiss] = useState<{ l: string; r: string; n: number } | null>(
+    null,
+  );
   const [message, setMessage] = useState('');
   const [startedAt, setStarted] = useState(() => Date.now());
   const [seconds, setSeconds] = useState(0);
@@ -46,21 +46,24 @@ export function MatchGame({
     return () => clearInterval(timer);
   }, [startedAt, done]);
   function choose(side: 'left' | 'right', id: string) {
-    const l = side === 'left' ? id : leftPick;
-    const r = side === 'right' ? id : rightPick;
-    setLeft(l);
-    setRightPick(r);
-    if (l && r) {
-      if (l === r) {
-        setMatched((m) => [...m, l]);
-        setMessage('Chính xác!');
-      } else {
-        setMistakes((m) => m + 1);
-        setMessage('Chưa đúng, hãy thử cặp khác.');
-      }
-      setLeft(null);
-      setRightPick(null);
+    const same = (side === 'left' ? leftPick : rightPick) === id;
+    const l = side === 'left' ? (same ? null : id) : leftPick;
+    const r = side === 'right' ? (same ? null : id) : rightPick;
+    if (!l || !r) {
+      setLeft(l);
+      setRightPick(r);
+      return;
     }
+    if (l === r) {
+      setMatched((m) => [...m, l]);
+      setMessage(tr('That is a pair.', 'Đúng một cặp!'));
+    } else {
+      setMistakes((m) => m + 1);
+      setMiss({ l, r, n: mistakes });
+      setMessage(tr('Those two do not match.', 'Hai thẻ này không khớp.'));
+    }
+    setLeft(null);
+    setRightPick(null);
   }
   function next() {
     const used = [...covered, ...round.map((q) => q.id)];
@@ -85,77 +88,115 @@ export function MatchGame({
     setLeft(null);
     setRightPick(null);
     setMistakes(0);
+    setMiss(null);
     setMessage('');
     setSeconds(0);
     setStarted(Date.now());
   }
+  const missText = () =>
+    tr(count(mistakes, 'miss', 'misses', ''), mistakes + ' lần nhầm');
   return (
-    <div className="study-page">
-      <button className="text-button back-button" onClick={onBack}>
-        <ArrowLeft size={17} />
+    <div className="study wide-study">
+      <a className="back" href={href({ name: 'deck', id: deck.id })}>
+        <ArrowLeft size={18} />
         {deck.title}
-      </button>
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">KẾT NỐI TỪ VÀ NGHĨA</p>
-          <h1>Ghép cặp</h1>
-        </div>
-        <span className="score-chip">
-          <Timer size={17} />
-          {seconds}s · {mistakes} lần nhầm
-        </span>
+      </a>
+      <div className="study-head">
+        <h1 tabIndex={-1}>{tr('Matching', 'Ghép cặp')}</h1>
+        {eligible.length >= 2 && (
+          <span className="timer">
+            <Timer size={18} />
+            {tr(`${seconds} s, `, `${seconds} giây, `)}
+            {missText()}
+          </span>
+        )}
       </div>
-      <p className="muted">
-        Chọn một từ bên trái, rồi chọn nghĩa tương ứng bên phải.
-      </p>
       {eligible.length < 2 ? (
-        <div className="panel completion">
-          <h2>Cần ít nhất 2 cặp khác nhau</h2>
+        <div className="finish">
+          <h2>
+            {tr(
+              'This needs two different pairs',
+              'Cần ít nhất 2 cặp khác nhau',
+            )}
+          </h2>
           <p>
-            Chế độ này dùng câu có một đáp án đúng và cặp từ–nghĩa không trùng.
+            {tr(
+              'Matching uses words with one right answer and no repeats. Add another word to the deck to play.',
+              'Chế độ này dùng câu có một đáp án đúng và cặp từ–nghĩa không trùng.',
+            )}
           </p>
         </div>
       ) : done ? (
-        <div className="panel completion">
-          <CheckCircle2 size={50} />
-          <h2>Ghép trọn bộ!</h2>
+        <div className="finish">
+          <span className="finish-star">
+            <Mark size={72} />
+          </span>
+          <h2>
+            {tr(
+              `All matched in ${seconds} seconds`,
+              `Ghép xong trong ${seconds} giây`,
+            )}
+          </h2>
           <p>
-            {round.length} cặp · {seconds} giây · {mistakes} lần nhầm
+            {round.length} {tr('pairs', 'cặp')}, {missText()}
           </p>
           <button className="button primary" onClick={next}>
-            <RotateCcw size={18} />
-            Vòng tiếp theo
+            {tr('Play another round', 'Vòng tiếp theo')}
           </button>
         </div>
       ) : (
-        <div className="match-board">
-          {[round, right].map((list, side) => (
-            <div className="match-column" key={side}>
-              {list.map((q) => (
-                <button
-                  className={
-                    'match-tile ' +
-                    (matched.includes(q.id)
-                      ? 'matched'
-                      : (side === 0 ? leftPick : rightPick) === q.id
-                        ? 'selected'
-                        : '')
-                  }
-                  key={q.id}
-                  disabled={matched.includes(q.id)}
-                  onClick={() => choose(side === 0 ? 'left' : 'right', q.id)}
-                >
-                  {side === 0 ? q.prompt : solution(q)}
-                  {matched.includes(q.id) && <CheckCircle2 size={18} />}
-                </button>
-              ))}
-            </div>
-          ))}
-        </div>
+        <>
+          <div className="match-board">
+            {[round, right].map((list, side) => (
+              <div className="match-column" key={side}>
+                {list.map((q) => {
+                  const isDone = matched.includes(q.id);
+                  const missed =
+                    miss && (side === 0 ? miss.l : miss.r) === q.id;
+                  return (
+                    <motion.button
+                      key={q.id}
+                      className={
+                        'match-tile ' +
+                        (side === 0 ? 'word ' : '') +
+                        (isDone
+                          ? 'matched'
+                          : (side === 0 ? leftPick : rightPick) === q.id
+                            ? 'selected'
+                            : '')
+                      }
+                      animate={
+                        isDone
+                          ? { scale: [1, 1.05, 1] }
+                          : missed
+                            ? {
+                                x:
+                                  miss.n % 2
+                                    ? [0, -9, 8, -5, 0]
+                                    : [0, 9, -8, 5, 0],
+                              }
+                            : { x: 0 }
+                      }
+                      transition={{ duration: 0.34 }}
+                      disabled={isDone}
+                      aria-pressed={
+                        (side === 0 ? leftPick : rightPick) === q.id
+                      }
+                      onClick={() =>
+                        choose(side === 0 ? 'left' : 'right', q.id)
+                      }
+                    >
+                      <span>{side === 0 ? q.prompt : solution(q)}</span>
+                      {isDone && <Mark size={18} />}
+                    </motion.button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </>
       )}
-      <output className="center small muted match-status">
-        {message || 'Các cặp trùng được lọc để mỗi câu chỉ có một cách ghép.'}
-      </output>
+      <output className="hint center">{done ? '' : message}</output>
     </div>
   );
 }

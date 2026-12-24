@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { tr } from '@/lib/i18n';
 import { emptyData, type StudyData } from '@/lib/learning';
 import { loadData, saveData, STORAGE_KEY } from '@/lib/storage';
 export function useStudyData() {
@@ -21,7 +22,10 @@ export function useStudyData() {
       } catch {
         blocked.current = true;
         setError(
-          'Không đọc được dữ liệu đã lưu. Hãy tải bản dữ liệu hiện có trước khi khôi phục từ bản sao lưu.',
+          tr(
+            'Your saved data could not be read. Download what is there before you restore a backup.',
+            'Không đọc được dữ liệu đã lưu. Hãy tải bản dữ liệu hiện có trước khi khôi phục từ bản sao lưu.',
+          ),
         );
       }
       setReady(true);
@@ -30,7 +34,10 @@ export function useStudyData() {
       if (e.key === STORAGE_KEY || e.key === null) {
         blocked.current = true;
         setError(
-          'Dữ liệu đã thay đổi ở tab khác. Hãy tải lại trang để tiếp tục an toàn.',
+          tr(
+            'Your data changed in another tab. Reload this page to carry on safely.',
+            'Dữ liệu đã thay đổi ở tab khác. Hãy tải lại trang để tiếp tục an toàn.',
+          ),
         );
       }
     };
@@ -51,10 +58,13 @@ export function useStudyData() {
       return true;
     } catch (e) {
       setError(
-        'Chưa lưu thay đổi. ' +
+        tr('That change was not saved. ', 'Chưa lưu thay đổi. ') +
           (e instanceof Error && !e.message.toLowerCase().includes('quota')
             ? e.message
-            : 'Bộ nhớ thiết bị đã đầy hoặc không cho phép ghi. Hãy sao lưu và xóa bớt bộ từ.'),
+            : tr(
+                'Storage on this device is full or blocked. Save a backup, then delete a deck.',
+                'Bộ nhớ thiết bị đã đầy hoặc không cho phép ghi. Hãy sao lưu và xóa bớt bộ từ.',
+              )),
       );
       return false;
     }
@@ -71,7 +81,10 @@ export function useStudyData() {
       return true;
     } catch {
       setError(
-        'Không thể khôi phục: thiết bị không đủ bộ nhớ hoặc không cho phép lưu.',
+        tr(
+          'The backup could not be restored because storage on this device is full or blocked.',
+          'Không thể khôi phục: thiết bị không đủ bộ nhớ hoặc không cho phép lưu.',
+        ),
       );
       return false;
     }

@@ -11,7 +11,8 @@ import {
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveAsset, contentType, CSP } from './security.mjs';
+import { resolveAsset, contentType, isAppPage, CSP } from './security.mjs';
+import { desktopText } from './text.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const smoke = process.argv.includes('--wordnest-smoke');
 if (smoke && process.env.WORDNEST_TEST_USER_DATA)
@@ -37,15 +38,17 @@ else {
   app
     .whenReady()
     .then(async () => {
-      ipcMain.handle('wordnest:speak', (event, text) => {
+      // getLocale() is only reliable once the app is ready.
+      const text = desktopText(app.getLocale());
+      ipcMain.handle('wordnest:speak', (event, word) => {
         if (
           event.sender !== window?.webContents ||
           event.senderFrame !== event.sender.mainFrame ||
-          event.senderFrame.url !== 'wordnest://app/'
+          !isAppPage(event.senderFrame?.url)
         )
           return { ok: false, error: 'denied' };
         return speakText(
-          text,
+          word,
           smoke
             ? path.join(app.getPath('userData'), 'speech-test.wav')
             : undefined,
@@ -79,7 +82,7 @@ else {
       );
       session.defaultSession.on('will-download', (_event, item) => {
         item.setSaveDialogOptions({
-          title: 'Lưu file từ WordNest',
+          title: text.saveTitle,
           defaultPath: path.join(
             app.getPath('downloads'),
             path.basename(item.getFilename()),
@@ -108,7 +111,7 @@ else {
         });
         window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
         window.webContents.on('will-navigate', (event, url) => {
-          if (url !== 'wordnest://app/') event.preventDefault();
+          if (!isAppPage(url)) event.preventDefault();
         });
         window.webContents.on('will-attach-webview', (event) =>
           event.preventDefault(),
@@ -123,11 +126,11 @@ else {
         Menu.buildFromTemplate([
           ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
           {
-            label: 'Tệp',
+            label: text.file,
             submenu: [
               {
                 id: 'import-txt',
-                label: 'Nhập file TXT…',
+                label: text.importTxt,
                 accelerator: 'CmdOrCtrl+O',
                 click: () => {
                   if (!window) {
@@ -140,45 +143,44 @@ else {
               },
               { type: 'separator' },
               process.platform === 'darwin'
-                ? { label: 'Đóng cửa sổ', role: 'close' }
-                : { label: 'Thoát', role: 'quit' },
+                ? { label: text.closeWindow, role: 'close' }
+                : { label: text.quit, role: 'quit' },
             ],
           },
           {
-            label: 'Chỉnh sửa',
+            label: text.edit,
             submenu: [
-              { label: 'Hoàn tác', role: 'undo' },
-              { label: 'Làm lại', role: 'redo' },
+              { label: text.undo, role: 'undo' },
+              { label: text.redo, role: 'redo' },
               { type: 'separator' },
-              { label: 'Cắt', role: 'cut' },
-              { label: 'Sao chép', role: 'copy' },
-              { label: 'Dán', role: 'paste' },
-              { label: 'Chọn tất cả', role: 'selectAll' },
+              { label: text.cut, role: 'cut' },
+              { label: text.copy, role: 'copy' },
+              { label: text.paste, role: 'paste' },
+              { label: text.selectAll, role: 'selectAll' },
             ],
           },
           {
-            label: 'Hiển thị',
+            label: text.view,
             submenu: [
-              { label: 'Phóng to', role: 'zoomIn' },
-              { label: 'Thu nhỏ', role: 'zoomOut' },
-              { label: 'Kích thước gốc', role: 'resetZoom' },
+              { label: text.zoomIn, role: 'zoomIn' },
+              { label: text.zoomOut, role: 'zoomOut' },
+              { label: text.resetZoom, role: 'resetZoom' },
               { type: 'separator' },
-              { label: 'Toàn màn hình', role: 'togglefullscreen' },
+              { label: text.fullscreen, role: 'togglefullscreen' },
             ],
           },
           ...(process.platform === 'darwin' ? [{ role: 'windowMenu' }] : []),
           {
-            label: 'Trợ giúp',
+            label: text.help,
             submenu: [
               {
-                label: 'Giới thiệu WordNest',
+                label: text.about,
                 click: () => {
                   void dialog.showMessageBox({
                     type: 'info',
                     title: 'WordNest',
                     message: `WordNest ${app.getVersion()}`,
-                    detail:
-                      'Học từ vựng từ file TXT.\nDữ liệu và tiến độ được lưu trên máy này.\n\nDùng Sao lưu để chuyển dữ liệu sang máy khác.\nPhát âm phụ thuộc giọng tiếng Anh có trên thiết bị.',
+                    detail: text.aboutDetail,
                   });
                 },
               },
@@ -192,7 +194,10 @@ else {
       });
     })
     .catch((error) => {
-      dialog.showErrorBox('Không thể mở WordNest', error.message);
+      dialog.showErrorBox(
+        desktopText(app.getLocale()).openFailed,
+        error.message,
+      );
       app.quit();
     });
 }

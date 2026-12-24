@@ -3,8 +3,9 @@ on:
   push:
     tags:
       - 'v*'
+# Only the publish job may write: the build jobs run third-party install scripts.
 permissions:
-  contents: write
+  contents: read
 jobs:
   windows:
     runs-on: windows-latest
@@ -39,6 +40,8 @@ jobs:
     uses: ./.github/workflows/macos.yml
   publish:
     needs: [windows, macos]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

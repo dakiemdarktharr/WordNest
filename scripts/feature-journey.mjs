@@ -1,10 +1,46 @@
 import { expect } from '@playwright/test';
 
+// Colours the dark theme must produce, from app/globals.css.
+const DARK_PAGE = 'rgb(14, 20, 49)';
+const DARK_WRONG_ANSWER = 'rgb(84, 36, 47)';
+const RIGHT_ANSWER = 'rgb(255, 203, 61)';
+
+/** "Import a word list" in an empty library, "Import list" once it has decks. */
+export const importButton = (page) =>
+  page.getByRole('button', { name: /^Import (a word )?list$/ });
+/** Pick one of the ways to study on a deck page, by clicking its card. */
+export async function chooseWay(page, name) {
+  await page
+    .locator('label.way')
+    .filter({ has: page.getByText(name, { exact: true }) })
+    .click();
+  await expect(page.getByRole('radio', { name, exact: true })).toBeChecked();
+}
+export const startButton = (page) => page.locator('.setup button.primary');
+
 /** Runs against the bundled renderer on both OSes, as well as production web. */
 export async function featureJourney(page, check, snapshot) {
   const stored = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('wordnest:v1')));
-  await page.locator('button.brand').click();
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const finish = button('See results');
+  const next = button('Next question');
+  const retry = button('Try it again');
+  const prompt = page.locator('h2.prompt');
+  const feedback = page.locator('output.feedback');
+  async function openLibrary() {
+    await page.locator('nav.tabs a[href="#/library"]').click();
+    await expect(page.locator('ul.decks')).toBeVisible();
+  }
+  async function openDeck(title) {
+    await openLibrary();
+    await page
+      .locator('a.deck')
+      .filter({ has: page.getByText(title, { exact: true }) })
+      .click();
+    await expect(page.locator('.ways-grid')).toBeVisible();
+  }
+  await openLibrary();
   await check(
     'light/dark theme applies to app and dialogs and survives reload',
     async () => {
@@ -13,45 +49,43 @@ export async function featureJourney(page, check, snapshot) {
           .locator('html')
           .evaluate((el) => el.classList.contains('dark'))
       )
-        await page
-          .getByRole('button', { name: 'Chuyển sang giao diện sáng' })
-          .click();
+        await button('Switch to light colours').click();
       const light = await page
         .locator('body')
         .evaluate((el) => getComputedStyle(el).backgroundColor);
-      await page
-        .getByRole('button', { name: 'Chuyển sang giao diện tối' })
-        .click();
+      await button('Switch to dark colours').click();
       await expect(page.locator('html')).toHaveClass(/dark/);
-      expect(
-        await page
-          .locator('body')
-          .evaluate((el) => getComputedStyle(el).backgroundColor),
-      ).not.toBe(light);
+      await expect(page.locator('body')).not.toHaveCSS(
+        'background-color',
+        light,
+      );
+      await expect(page.locator('body')).toHaveCSS(
+        'background-color',
+        DARK_PAGE,
+      );
       await page.reload();
-      await expect(
-        page.getByRole('button', { name: 'Chuyển sang giao diện sáng' }),
-      ).toBeVisible();
-      await page
-        .getByRole('button', { name: 'Tạo bộ từ', exact: true })
-        .click();
-      expect(
-        await page
-          .getByRole('dialog')
-          .evaluate((el) => getComputedStyle(el).backgroundColor),
-      ).toBe('rgb(28, 38, 56)');
+      await expect(button('Switch to light colours')).toBeVisible();
+      await button('Type words').click();
+      await expect(page.getByRole('dialog')).toHaveCSS(
+        'background-color',
+        DARK_PAGE,
+      );
     },
   );
   const dialog = page.getByRole('dialog');
   await check(
     'create vocabulary manually validates rows and persists an additional deck',
     async () => {
+      const save = dialog.getByRole('button', {
+        name: 'Create deck',
+        exact: true,
+      });
       await dialog
-        .getByLabel('Tên bộ từ', { exact: true })
+        .getByLabel('Deck name', { exact: true })
         .fill('Fruits manual');
-      await dialog.getByRole('button', { name: 'Lưu bộ từ' }).click();
+      await save.click();
       await expect(dialog.getByRole('alert')).toContainText(
-        'nhập cả từ và nghĩa',
+        'needs both a word and a meaning',
       );
       const rows = [
         ['apple', 'quả táo'],
@@ -61,116 +95,103 @@ export async function featureJourney(page, check, snapshot) {
       for (let i = 0; i < rows.length; i++) {
         if (i)
           await dialog
-            .getByRole('button', { name: 'Thêm từ', exact: true })
+            .getByRole('button', { name: 'Add a row', exact: true })
             .click();
         await dialog
-          .getByLabel('Từ ' + (i + 1), { exact: true })
+          .getByLabel('Word ' + (i + 1), { exact: true })
           .fill(rows[i][0]);
         await dialog
-          .getByLabel('Nghĩa ' + (i + 1), { exact: true })
+          .getByLabel('Meaning ' + (i + 1), { exact: true })
           .fill(rows[i][1]);
       }
       await snapshot('06-create-dark');
-      await dialog.getByRole('button', { name: 'Lưu bộ từ' }).click();
+      await save.click();
       await expect(dialog).not.toBeVisible();
       const data = await stored();
       expect(data.decks).toHaveLength(2);
       expect(data.decks[0].source).toBe(
         'apple :: quả táo\npear :: quả lê\ngrape :: quả nho',
       );
-      await page.getByRole('button', { name: /Flashcard/ }).click();
-      await page.getByRole('button', { name: 'Lật để xem đáp án' }).click();
-      await expect(page.locator('.flash-word')).toHaveText('quả táo');
-      await page
-        .getByRole('button', { name: 'Fruits manual', exact: true })
-        .click();
+      await chooseWay(page, 'Flashcards');
+      await startButton(page).click();
+      await page.locator('.flash-card').click();
+      await expect(page.locator('.back-face')).toHaveAttribute(
+        'aria-hidden',
+        'false',
+      );
+      await expect(page.locator('.back-face .flash-word')).toHaveText(
+        'quả táo',
+      );
+      await page.locator('a.back').click();
     },
   );
-  await page.getByText('Tùy chọn lượt học', { exact: true }).click();
-  await page.getByRole('switch', { name: 'Trộn thứ tự câu hỏi' }).uncheck();
-  await page
-    .getByRole('button', { name: 'Bắt đầu luyện tập', exact: true })
-    .click();
+  await chooseWay(page, 'Quiz');
+  await page.getByRole('switch', { name: 'Shuffle', exact: true }).uncheck();
+  await startButton(page).click();
   async function answer(text) {
     await page
-      .locator('.answer-option button')
+      .locator('.answers button.answer')
       .filter({ has: page.getByText(text, { exact: true }) })
       .click();
   }
+  /** Reload where we are, then come back through the deck's resume link. */
   async function resume() {
+    const address = page.url();
+    expect(address).toMatch(/#\/session\/[\w-]+$/);
     await page.reload();
-    await page
-      .locator('.deck-card')
-      .filter({ hasText: 'Fruits manual' })
-      .click();
-    await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
+    await expect(page).toHaveURL(address);
+    await expect(prompt).toBeVisible();
+    await openDeck('Fruits manual');
+    await page.locator('a.resume').click();
+    await expect(page).toHaveURL(address);
+    await expect(prompt).toBeVisible();
   }
   await check(
     'practice advances after mistakes, repeats wrong questions later and requires 100% completion',
     async () => {
       await answer('quả lê');
-      await expect(page.locator('.feedback')).toContainText('Đáp án: quả táo');
-      expect(
-        await page
-          .locator('.answer-option.incorrect')
-          .evaluate((el) => getComputedStyle(el).backgroundColor),
-      ).toBe('rgb(72, 41, 56)');
+      await expect(feedback).toContainText('Answer: quả táo');
+      await expect(page.locator('.answer.wrong')).toHaveCSS(
+        'background-color',
+        DARK_WRONG_ANSWER,
+      );
       const pending = await stored();
       await resume();
       expect(await stored()).toEqual(pending);
-      await expect(page.locator('.feedback')).toContainText('Đáp án: quả táo');
-      await expect(
-        page.getByRole('button', { name: 'Câu trước', exact: true }),
-      ).not.toBeVisible();
-      await page
-        .getByRole('button', { name: 'Câu tiếp theo', exact: true })
-        .click();
-      await expect(page.locator('.quiz-prompt')).toHaveText('pear');
+      await expect(feedback).toContainText('Answer: quả táo');
+      await expect(button('Previous')).not.toBeVisible();
+      await next.click();
+      await expect(prompt).toHaveText('pear');
       await answer('quả lê');
-      await page
-        .getByRole('button', { name: 'Câu tiếp theo', exact: true })
-        .click();
-      await expect(page.locator('.quiz-prompt')).toHaveText('grape');
+      await next.click();
+      await expect(prompt).toHaveText('grape');
       await answer('quả nho');
-      await expect(
-        page.getByRole('button', { name: 'Hoàn thành lượt học', exact: true }),
-      ).not.toBeVisible();
-      await page
-        .getByRole('button', { name: 'Câu tiếp theo', exact: true })
-        .click();
-      await expect(page.locator('.quiz-prompt')).toHaveText('apple');
+      await expect(finish).not.toBeVisible();
+      await next.click();
+      await expect(prompt).toHaveText('apple');
       await answer('quả nho');
-      await expect(
-        page.getByRole('button', { name: 'Câu tiếp theo', exact: true }),
-      ).not.toBeVisible();
+      await expect(retry).toBeVisible();
+      await expect(next).not.toBeVisible();
       await resume();
-      await expect(page.locator('.quiz-prompt')).toHaveText('apple');
-      await expect(page.locator('.feedback')).toContainText('Đáp án: quả táo');
-      await expect(
-        page.getByRole('button', { name: 'Hoàn thành lượt học', exact: true }),
-      ).not.toBeVisible();
-      await page
-        .getByRole('button', { name: 'Thử lại câu này', exact: true })
-        .click();
-      await expect(page.locator('.feedback')).not.toBeVisible();
+      await expect(prompt).toHaveText('apple');
+      await expect(feedback).toContainText('Answer: quả táo');
+      await expect(finish).not.toBeVisible();
+      await retry.click();
+      await expect(feedback).toBeEmpty();
       await answer('quả táo');
-      expect(
-        await page
-          .locator('.answer-option.correct')
-          .evaluate((el) => getComputedStyle(el).backgroundColor),
-      ).toBe('rgb(25, 62, 52)');
+      await expect(page.locator('.answer.right')).toHaveCSS(
+        'background-color',
+        RIGHT_ANSWER,
+      );
       await snapshot('07-practice-dark');
-      await page
-        .getByRole('button', { name: 'Hoàn thành lượt học', exact: true })
-        .click();
+      await finish.click();
       await expect(
-        page.getByRole('heading', {
-          name: 'Bạn đã chọn đúng toàn bộ bộ câu hỏi!',
-        }),
+        page.getByRole('heading', { name: 'You got them all in the end' }),
       ).toBeVisible();
-      await expect(
-        page.getByText('Điểm lần đầu · 5 lượt trả lời để hoàn thành'),
-      ).toBeVisible();
+      await expect(page.locator('.result')).toContainText(
+        'It took 5 answers to finish.',
+      );
+      await expect(page.locator('.result-score')).toHaveText('2/3');
       const done = await stored();
       expect(done.sessions[0].mastery.queue).toEqual([]);
       expect(done.sessions[0].mastery.attempts).toBe(5);
@@ -180,34 +201,22 @@ export async function featureJourney(page, check, snapshot) {
       expect(done.reviews[done.decks[0].id + ':q1'].wrong).toBe(1);
       expect(done.reviews[done.decks[0].id + ':q1'].interval).toBe(1 / 1440);
       expect(done.reviews[done.decks[0].id + ':q2'].interval).toBe(1);
-      await page
-        .getByRole('button', { name: 'Chuyển sang giao diện sáng' })
-        .click();
+      await button('Switch to light colours').click();
       await page.reload();
-      await expect(
-        page.getByRole('button', { name: 'Chuyển sang giao diện tối' }),
-      ).toBeVisible();
+      await expect(button('Switch to dark colours')).toBeVisible();
       expect(await stored()).toEqual(done);
     },
   );
   await check(
     'writing repeats mistakes after other questions and cannot finish early, including after reload',
     async () => {
+      await openDeck('Fruits manual');
+      await chooseWay(page, 'Typing');
       await page
-        .locator('.deck-card')
-        .filter({ hasText: 'Fruits manual' })
-        .click();
-      await page
-        .getByRole('combobox', { name: 'Cách học', exact: true })
-        .click();
-      await page
-        .getByRole('option', { name: 'Luyện gõ · nhớ và viết lại từ' })
-        .click();
-      await page.getByText('Tùy chọn lượt học', { exact: true }).click();
-      await page.getByRole('switch', { name: 'Trộn thứ tự câu hỏi' }).uncheck();
-      await page
-        .getByRole('button', { name: 'Bắt đầu luyện gõ', exact: true })
-        .click();
+        .getByRole('switch', { name: 'Shuffle', exact: true })
+        .uncheck();
+      await startButton(page).click();
+      await expect(prompt).toHaveText('quả táo');
       for (const [i, word] of [
         'wrong',
         'pear',
@@ -217,28 +226,17 @@ export async function featureJourney(page, check, snapshot) {
       ].entries()) {
         expect((await stored()).sessions[0].index).toBe([0, 1, 2, 0, 2][i]);
         await page
-          .getByRole('textbox', { name: 'Câu trả lời', exact: true })
+          .getByRole('textbox', { name: 'Your answer', exact: true })
           .fill(word);
-        await page
-          .getByRole('button', { name: 'Kiểm tra đáp án', exact: true })
-          .click();
+        await button('Check answer').click();
         if (i === 0) await resume();
         if (i < 4) {
-          await expect(
-            page.getByRole('button', {
-              name: 'Hoàn thành lượt học',
-              exact: true,
-            }),
-          ).not.toBeVisible();
+          await expect(finish).not.toBeVisible();
           expect((await stored()).sessions[0].finishedAt).toBeNull();
         }
-        await page
-          .getByRole('button', {
-            name: i === 4 ? 'Hoàn thành lượt học' : 'Câu tiếp theo',
-            exact: true,
-          })
-          .click();
+        await (i === 4 ? finish : next).click();
       }
+      await expect(page.locator('.result')).toBeVisible();
       const done = await stored();
       expect(done.sessions[0].mastery.attempts).toBe(5);
       expect(
@@ -250,10 +248,8 @@ export async function featureJourney(page, check, snapshot) {
   await check(
     'multiple-choice retry requires the exact answer set; failed save cannot unlock the next question',
     async () => {
-      await page.locator('button.brand').click();
-      await page
-        .getByRole('button', { name: 'Nhập file TXT', exact: true })
-        .click();
+      await openLibrary();
+      await importButton(page).click();
       const importer = page.getByRole('dialog');
       await importer.locator('input[type=file]').setInputFiles({
         name: 'Multiple answers.txt',
@@ -262,24 +258,38 @@ export async function featureJourney(page, check, snapshot) {
           '1. Pick two fruits [1*] apple [2*] pear [3] chair',
         ),
       });
-      await importer.getByRole('button', { name: 'Tạo bộ học' }).click();
-      await page
-        .getByRole('button', { name: 'Bắt đầu luyện tập', exact: true })
+      await importer
+        .getByRole('button', { name: 'Create deck', exact: true })
         .click();
-      await page.getByRole('checkbox', { name: 'apple', exact: true }).check();
-      await page
-        .getByRole('button', { name: 'Kiểm tra đáp án', exact: true })
-        .click();
-      await expect(page.locator('.feedback')).toContainText('Chưa đúng');
-      await expect(
-        page.getByRole('button', { name: 'Hoàn thành lượt học', exact: true }),
-      ).not.toBeVisible();
-      await page
-        .getByRole('button', { name: 'Thử lại câu này', exact: true })
-        .click();
+      await chooseWay(page, 'Quiz');
+      await startButton(page).click();
+      const box = (name) => page.getByRole('checkbox', { name, exact: true });
+      const submit = button('Check answer');
+      await expect(page.getByRole('checkbox')).toHaveCount(3);
+      await expect(submit).toBeDisabled();
+      // The whole answer row is the control: its text toggles the box once.
+      const chairRow = page
+        .locator('label.answer')
+        .filter({ has: page.getByText('chair', { exact: true }) });
+      await chairRow.getByText('chair', { exact: true }).click();
+      await expect(box('chair')).toBeChecked();
+      await expect(submit).toBeEnabled();
+      await chairRow.getByText('chair', { exact: true }).click();
+      await expect(box('chair')).not.toBeChecked();
+      await expect(submit).toBeDisabled();
+      await box('apple').check();
+      await submit.click();
+      await expect(feedback).toContainText('Not quite.');
+      await expect(page.locator('label.answer.right')).toHaveCount(2);
+      await expect(box('apple')).toBeDisabled();
+      await expect(finish).not.toBeVisible();
+      await retry.click();
+      await expect(feedback).toBeEmpty();
+      for (const name of ['apple', 'pear', 'chair'])
+        await expect(box(name)).not.toBeChecked();
       const before = await stored();
-      await page.getByRole('checkbox', { name: 'apple', exact: true }).check();
-      await page.getByRole('checkbox', { name: 'pear', exact: true }).check();
+      await box('apple').check();
+      await box('pear').check();
       await page.evaluate(() => {
         window.wordnestStorageDescriptor = Object.getOwnPropertyDescriptor(
           Storage.prototype,
@@ -290,18 +300,11 @@ export async function featureJourney(page, check, snapshot) {
         };
       });
       try {
-        await page
-          .getByRole('button', { name: 'Kiểm tra đáp án', exact: true })
-          .click();
-        await expect(
-          page.getByText('Chưa lưu thay đổi.', { exact: false }),
-        ).toBeVisible();
-        await expect(
-          page.getByRole('button', {
-            name: 'Hoàn thành lượt học',
-            exact: true,
-          }),
-        ).not.toBeVisible();
+        await submit.click();
+        await expect(page.getByRole('alert')).toContainText(
+          'That change was not saved.',
+        );
+        await expect(finish).not.toBeVisible();
         expect(await stored()).toEqual(before);
       } finally {
         await page.evaluate(() => {
@@ -313,12 +316,11 @@ export async function featureJourney(page, check, snapshot) {
           delete window.wordnestStorageDescriptor;
         });
       }
-      await page
-        .getByRole('button', { name: 'Kiểm tra đáp án', exact: true })
-        .click();
-      await page
-        .getByRole('button', { name: 'Hoàn thành lượt học', exact: true })
-        .click();
+      await submit.click();
+      await expect(feedback).toContainText('Right.');
+      await expect(page.getByRole('alert')).not.toBeVisible();
+      await finish.click();
+      await expect(page.locator('.result')).toBeVisible();
       expect((await stored()).sessions[0].finishedAt).not.toBeNull();
       expect((await stored()).sessions[0].mastery.attempts).toBe(2);
     },
@@ -326,24 +328,14 @@ export async function featureJourney(page, check, snapshot) {
   await check(
     'visible word-count choice rejects invalid counts and practices exactly the chosen subset until all correct',
     async () => {
-      await page.locator('button.brand').click();
-      await page
-        .locator('.deck-card')
-        .filter({ hasText: 'Fruits manual' })
-        .click();
+      await openDeck('Fruits manual');
+      await chooseWay(page, 'Quiz');
       const count = page.getByRole('spinbutton', {
-        name: 'Số từ muốn luyện',
+        name: 'Questions',
         exact: true,
       });
-      const start = page.getByRole('button', {
-        name: 'Bắt đầu luyện tập',
-        exact: true,
-      });
+      const start = startButton(page);
       await expect(count).toBeVisible();
-      await expect(page.locator('.practice-options')).not.toHaveAttribute(
-        'open',
-        '',
-      );
       for (const invalid of ['', '0', '-1', '1.5', '4']) {
         await count.fill(invalid);
         await expect(start).toBeDisabled();
@@ -353,32 +345,26 @@ export async function featureJourney(page, check, snapshot) {
       await snapshot('08-study-count');
       const before = await stored();
       await start.click();
+      await expect(prompt).toBeVisible();
       const selected = (await stored()).sessions[0];
       expect(selected.questions).toHaveLength(2);
       const first = selected.questions[0];
       await answer(first.choices.find((c) => !c.correct).text);
-      await page
-        .getByRole('button', { name: 'Câu tiếp theo', exact: true })
-        .click();
-      await expect(page.locator('.quiz-prompt')).toHaveText(
-        selected.questions[1].prompt,
-      );
+      await next.click();
+      await expect(prompt).toHaveText(selected.questions[1].prompt);
       await answer(selected.questions[1].choices.find((c) => c.correct).text);
-      await expect(
-        page.getByRole('button', { name: 'Hoàn thành lượt học', exact: true }),
-      ).not.toBeVisible();
-      await page
-        .getByRole('button', { name: 'Câu tiếp theo', exact: true })
-        .click();
-      await expect(page.locator('.quiz-prompt')).toHaveText(first.prompt);
+      await expect(finish).not.toBeVisible();
+      await next.click();
+      await expect(prompt).toHaveText(first.prompt);
       await answer(first.choices.find((c) => c.correct).text);
-      await page
-        .getByRole('button', { name: 'Hoàn thành lượt học', exact: true })
-        .click();
-      await expect(
-        page.getByText('Đã luyện đúng 2 / 2 câu (100%).', { exact: true }),
-      ).toBeVisible();
+      await finish.click();
+      await expect(page.locator('.result-score')).toHaveText('1/2');
+      await expect(page.locator('.result')).toContainText(
+        'It took 3 answers to finish.',
+      );
+      await expect(page.locator('.review-list li')).toHaveCount(2);
       const done = await stored();
+      expect(done.sessions[0].mastery.queue).toEqual([]);
       expect(done.sessions[0].mastery.attempts).toBe(3);
       const deck = done.decks.find((d) => d.id === selected.deckId);
       const excluded = deck.questions.find(
