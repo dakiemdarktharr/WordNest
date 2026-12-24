@@ -1,44 +1,33 @@
 # Cài đặt và sử dụng WordNest trên Windows và macOS
 
-WordNest là **ứng dụng desktop**, không phải website localhost. Người dùng Windows cài bằng file `.exe`; người dùng macOS cài bằng file `.dmg` hoặc `.zip`. Người học không cần Node.js, Git, terminal, tài khoản, trình duyệt hay máy chủ localhost để sử dụng app đã cài. Internet chỉ cần để tải bộ cài; chức năng học dùng dữ liệu trên máy.
+WordNest chạy trên trình duyệt và có ứng dụng cho máy tính để học khi không có mạng. Người dùng Windows cài bằng file `.exe`. Người dùng Mac nhờ trợ lý AI tạo bộ cài ngay trên máy Mac của mình.
 
-## 1. Tải đúng bộ cài
+## 1. Tải bộ cài Windows
 
-1. Mở [WordNest 0.3.3 trên GitHub Releases](https://github.com/dakiemdarktharr/WordNest/releases/tag/v0.3.3).
+1. Mở [bản phát hành mới nhất](https://github.com/dakiemdarktharr/WordNest/releases/latest).
 2. Mở phần **Assets** nếu danh sách đang thu gọn.
-3. Chọn đúng file theo máy:
-   - `WordNest-Setup-0.3.3-x64.exe` cho Windows 10/11 x64.
-   - `WordNest-0.3.3-x64.dmg` cho Mac Intel.
-   - `WordNest-0.3.3-arm64.dmg` cho Mac Apple Silicon.
-   - File `.zip` tương ứng là lựa chọn thay thế cho macOS.
-4. Chờ tải xong, rồi mở thư mục Downloads / Tải xuống.
+3. Tải `WordNest-Setup-0.4.0-x64.exe` (Windows 10/11 64-bit).
 
-[Tải bộ cài từ GitHub Release v0.3.3](https://github.com/dakiemdarktharr/WordNest/releases/tag/v0.3.3)
-
-File **Source code (zip)** và **Source code (tar.gz)** là mã nguồn dành cho lập trình viên, không phải bộ cài. Linux và Windows ARM64 chưa được kiểm chứng.
+File **Source code** là mã nguồn, không phải bộ cài. Linux và Windows ARM64 chưa được kiểm chứng.
 
 ## 2. Cài app trên Windows
 
-1. Nhấp đúp vào `WordNest-Setup-0.3.3-x64.exe`.
-2. Bộ cài chưa có chữ ký số nên Windows có thể hiện SmartScreen. Chỉ khi file đúng từ release nêu trên và bạn tin tưởng nguồn, chọn **More info → Run anyway** nếu tùy chọn này xuất hiện. Không tắt phần mềm bảo vệ.
-3. Làm theo hướng dẫn, chọn thư mục cài đặt nếu cần, rồi nhấn **Install**.
-4. Mở WordNest từ Desktop hoặc Start Menu.
+1. Nếu đang dùng bản cũ, xuất sao lưu rồi đóng WordNest.
+2. Nhấp đúp vào `WordNest-Setup-0.4.0-x64.exe`.
+3. Bộ cài chưa có chữ ký số nên Windows có thể hiện SmartScreen. Chỉ khi file đúng từ trang phát hành nêu trên và bạn tin tưởng nguồn, chọn **More info → Run anyway**. Không tắt phần mềm bảo vệ.
+4. Làm theo hướng dẫn, rồi mở WordNest từ Desktop hoặc Start Menu.
 
-## 3. Cài app trên macOS
+## 3. Tạo app trên Mac
 
-1. Chọn `x64.dmg` nếu máy dùng Intel hoặc `arm64.dmg` nếu máy dùng Apple Silicon. Xem tại **Apple menu → About This Mac**; dòng **Chip** là Apple Silicon, còn **Processor** thường là Intel.
-2. Mở file `.dmg` đã tải.
-3. Kéo biểu tượng **WordNest** vào thư mục **Applications**.
-4. Mở **Applications → WordNest** hoặc dùng Spotlight tìm WordNest.
-5. Bản 0.3.3 được ký ad-hoc, chưa có Developer ID/notarization của Apple. Nếu thông báo nói không xác minh được nhà phát triển và bạn tin tưởng nguồn, vào **System Settings → Privacy & Security → Open Anyway**.
+Bản 0.4.0 không có bộ cài Mac sẵn. Gửi câu sau cho trợ lý AI có thể chạy lệnh trên máy Mac:
 
-Nếu đang gặp “WordNest is damaged” ở 0.2.2: đóng app, tải DMG 0.3.3 đúng loại chip, kéo vào Applications và chọn **Replace** để thay app cũ. Eject DMG rồi mở WordNest từ Applications. Không xóa thư mục dữ liệu WordNest trong Library; thao tác thay app giữ hồ sơ học. Nếu vẫn báo “damaged”, giữ nguyên thông báo để báo lỗi, không tắt Gatekeeper hoặc chạy lệnh xóa quarantine hàng loạt.
+> Clone the `main` branch of https://github.com/dakiemdarktharr/WordNest and follow `docs/BUILD-MACOS.md` to build the Mac installer. Ask me before installing any software or replacing an app I already have.
 
-Không cần cài Node.js, chạy terminal, mở localhost hoặc giữ trình duyệt hoạt động.
+Xem [hướng dẫn đầy đủ](BUILD-MACOS.md). Nếu chưa cần giao diện mới, [bản 0.3.4](https://github.com/dakiemdarktharr/WordNest/releases/tag/v0.3.4) vẫn có file `.dmg` cho Mac Intel (`x64`) và Apple Silicon (`arm64`).
 
 ## 4. Nhập TXT và bắt đầu học
 
-1. Nhận file TXT từ giáo viên, hoặc tải [file mẫu](https://github.com/dakiemdarktharr/WordNest/releases/download/v0.3.3/wordnest-demo.txt) trong Assets của release.
+1. Nhận file TXT từ giáo viên, hoặc tải [file mẫu](https://github.com/dakiemdarktharr/WordNest/releases/download/v0.4.0/wordnest-demo.txt) trong Assets của release.
 2. Trong WordNest, nhấn **Nhập file TXT** và chọn file trên máy.
 3. Xem phần xem trước, kiểm tra nội dung và hoàn tất tạo bộ học. Nếu app báo sai định dạng, sửa TXT rồi nhập lại.
 4. Mở bộ học, chọn **Flashcard**, lật thẻ rồi tự đánh giá mức độ nhớ.
@@ -71,11 +60,11 @@ consistent :: nhất quán
 
 ## 7. Chia sẻ cho học viên
 
-Repo hiện public. Giáo viên có thể gửi liên kết GitHub Release, chọn đúng `.exe` cho Windows hoặc `.dmg` cho macOS, rồi gửi TXT qua kênh đang dùng. Mỗi học viên cài app trên máy của mình rồi nhập TXT riêng; không cần máy giáo viên chạy liên tục và không cần kết nối vào phòng localhost.
+Repo hiện public. Giáo viên có thể gửi liên kết GitHub Release, kèm hướng dẫn Mac ở mục 3 nếu cần, rồi gửi TXT qua kênh đang dùng. Mỗi học viên cài app trên máy của mình rồi nhập TXT riêng; không cần máy giáo viên chạy liên tục và không cần kết nối vào phòng localhost.
 
 ## Kiểm tra file tải xuống (tùy chọn)
 
-Release có `SHA256-Windows.txt`, `SHA256-macOS-arm64.txt` và `SHA256-macOS-x64.txt`. Dùng checksum tương ứng với file đã tải để kiểm tra tính toàn vẹn. Windows chưa ký số. macOS được ký ad-hoc, chưa có chứng nhận Developer ID/notarization của Apple. Giọng phát âm Mac dùng Samantha; máy thiếu giọng này cần cài giọng tiếng Anh trong cài đặt hệ thống.
+Release có `SHA256-Windows.txt` để kiểm tra tính toàn vẹn của bộ cài Windows. App Mac tự tạo được ký ad-hoc, chưa có chứng nhận Developer ID/notarization của Apple. Giọng phát âm Mac dùng Samantha; máy thiếu giọng này cần cài giọng tiếng Anh trong cài đặt hệ thống.
 
 ## Tính năng mới ở 0.3.3
 

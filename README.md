@@ -2,7 +2,7 @@
 
 **Paste a word list. Learn it by heart.** WordNest turns plain text into flashcards, quizzes, typing drills and a matching game, then brings each word back just before you forget it. Free, no account, in English and Vietnamese.
 
-**[Open the live app](https://wordnest-eta.vercel.app)** or [install it on Windows or macOS](docs/INSTALL.vi.md) to study offline. The desktop downloads on GitHub still carry the earlier interface until the next release.
+**[Open the live app](https://wordnest-eta.vercel.app)** or [download it for Windows](https://github.com/dakiemdarktharr/WordNest/releases/latest) to study offline. On a Mac, ask your AI assistant to follow [the Mac build guide](docs/BUILD-MACOS.md).
 
 ![The WordNest front page: word cards standing in a nest woven from printed paper](docs/demo/redesign-home.jpg)
 
@@ -75,7 +75,7 @@ The browser walkthrough runs against a production build. Keep `npm run start -- 
 npm run test:journey
 ```
 
-Windows packages come from `npm run desktop:dist`, and macOS packages from `npm run desktop:dist:mac -- --arm64` (or `--x64`) on a matching Mac. Hosting is covered in the [Vercel guide](docs/VERCEL.vi.md). Results from earlier releases are in the [acceptance record](docs/ACCEPTANCE.md).
+Windows packages come from `npm run desktop:dist`, and macOS packages from the [Mac build guide](docs/BUILD-MACOS.md). Hosting is covered in the [Vercel guide](docs/VERCEL.vi.md). Results from earlier releases are in the [acceptance record](docs/ACCEPTANCE.md).
 
 ## Known limits
 
@@ -84,4 +84,4 @@ Windows packages come from `npm run desktop:dist`, and macOS packages from `npm 
 - A TXT file can hold up to 1,000 questions and 1,000,000 bytes, and a library up to 200 decks. Browser storage may fill sooner.
 - Quizzes made from word pairs use other meanings in the same deck as wrong choices. Write your own choices where two meanings are close.
 - Speech depends on the voices installed on the device.
-- Windows installers are unsigned. macOS packages are signed ad hoc and are not notarized.
+- Windows installers are unsigned. Mac packages are built by the user, signed ad hoc and not notarized.

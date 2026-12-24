@@ -252,7 +252,7 @@ export function Landing() {
               target="_blank"
               rel="noreferrer"
             >
-              {tr('Download for Windows or Mac', 'Tải cho Windows hoặc Mac')}
+              {tr('Download for Windows', 'Tải cho Windows')}
             </a>
           </div>
         </div>
